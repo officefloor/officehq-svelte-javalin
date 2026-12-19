@@ -77,6 +77,13 @@ export interface Person {
   origin: string | null;
   /** Whether the person's name or an alias is already a name or alias on another sheet of the tree. */
   clashing: boolean;
+  /** The person's tags, sorted and comma separated (each trimmed and lower-cased); null for none. */
+  tags: string | null;
+}
+
+/** A person's tags, sorted; empty when they have none. */
+export function personTags(p: Person): string[] {
+  return p.tags ? p.tags.split(',') : [];
 }
 
 /** A past retirement: from the date retired from to the sheet's today when unretired (YYYY-MM-DD). */
@@ -118,6 +125,8 @@ export interface PersonInput {
   terms: string;
   /** The person's contact; blank for none. */
   contact: string;
+  /** The person's tags, comma separated; blank for none. */
+  tags: string;
 }
 
 /** An edit: the grade is recorded from `gradeFrom` (blank: the sheet's today), unless the grade is

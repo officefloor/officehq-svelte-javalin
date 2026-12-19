@@ -2016,7 +2016,15 @@ public final class ClaimController {
      * dropped, sorted and joined by commas; null when there are none.
      */
     static String tags(ClaimBody body) {
-        String raw = body == null || body.tags() == null ? "" : body.tags();
+        return normalTags(body == null ? null : body.tags());
+    }
+
+    /**
+     * Tags as typed (comma separated; null for none): each trimmed and lower-cased, blanks and repeats
+     * dropped, sorted and joined by commas; null when there are none.
+     */
+    static String normalTags(String typed) {
+        String raw = typed == null ? "" : typed;
         java.util.TreeSet<String> out = new java.util.TreeSet<>();
         for (String part : raw.split(",")) {
             String tag = part.trim().toLowerCase(java.util.Locale.ROOT);

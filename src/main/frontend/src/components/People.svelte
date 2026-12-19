@@ -1,7 +1,7 @@
 <script lang="ts">
   import { session } from '../state/session.svelte';
   import { HttpError } from '../api/http';
-  import { GRADES, addAlias, bulkGrade, bulkRetire, gradeOn, isActive, addPatron, addPerson, importPeople, cancelStatement, holdCovers, holdPerson, liveClaims, listPeople, mergePerson, movePerson, transferPerson, patronShares, shareOf, quickAdd, retirePerson, unretirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
+  import { GRADES, addAlias, bulkGrade, bulkRetire, gradeOn, isActive, addPatron, addPerson, importPeople, cancelStatement, holdCovers, holdPerson, liveClaims, listPeople, mergePerson, movePerson, personTags, transferPerson, patronShares, shareOf, quickAdd, retirePerson, unretirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
   import { AMOUNT, bulkOpen, bulkReassign, bulkSettle, cents, listTags, pasteClaims, claimedCents, money, statusCounts, tagList, type BulkOpened, type BulkReassigned, type BulkSettled, type Claim } from '../api/claims';
   import { selection } from '../state/selection.svelte';
   import { agedCents, claimDueCents, DATE, dueText, listRates, overdueCents, personDueCents, settledOpenCents, type Rates as GradeRates } from '../api/rates';
@@ -92,16 +92,20 @@
   // The sheet's due-total skips anyone whose grade has no rate, and is trimmed.
   let dueTotal = $derived(trimmedSum(people.map(personDue).filter((d): d is number => d !== null)));
 
-  // Per tag ever used on the sheet (those stored, and any a claim shown carries), sorted: the due
-  // figures of the claims that count which carry it, everyone's added up (a claim with two tags
-  // counts in both).
+  // Per tag ever used on the sheet (those stored, and any a claim or person shown carries), sorted:
+  // the due figures of the claims that count which carry it, or whose person carries it (once),
+  // everyone's added up (a claim with two tags counts in both).
   let tagDue = $derived.by(() => {
     const all = new Set(tagsUsed);
-    for (const p of people) for (const c of p.claims) for (const t of tagList(c)) all.add(t);
+    for (const p of people) {
+      for (const t of personTags(p)) all.add(t);
+      for (const c of p.claims) for (const t of tagList(c)) all.add(t);
+    }
     return [...all].sort().map((tag) => ({
       tag,
       due: people.reduce((sum, p) => {
-        const s = settledOpenCents(liveClaims(p, session.today).filter((c) => tagList(c).includes(tag)),
+        const own = personTags(p).includes(tag);
+        const s = settledOpenCents(liveClaims(p, session.today).filter((c) => own || tagList(c).includes(tag)),
           rates, p.grades, floor.dated, lateTerms);
         return sum + s.settled + s.open;
       }, 0),
@@ -479,6 +483,8 @@
   let terms = $state('');
   /** The person's contact; blank for none. */
   let contact = $state('');
+  /** The person's tags, comma separated; blank for none. */
+  let personTagsText = $state('');
   let error = $state('');
   let saving = $state(false);
 
@@ -802,6 +808,7 @@
     gradeFrom = '';
     terms = p.terms === null ? '' : String(p.terms);
     contact = p.contact ?? '';
+    personTagsText = personTags(p).join(', ');
     error = '';
   }
 
@@ -812,6 +819,7 @@
     gradeFrom = '';
     terms = '';
     contact = '';
+    personTagsText = '';
     error = '';
   }
 
@@ -840,10 +848,10 @@
     saving = true;
     try {
       if (editingId === null) {
-        const added = await addPerson(sheet, { name: name.trim(), grade, terms: terms.trim(), contact: contact.trim() });
+        const added = await addPerson(sheet, { name: name.trim(), grade, terms: terms.trim(), contact: contact.trim(), tags: personTagsText.trim() });
         people = [...people, added];
       } else {
-        const saved = await updatePerson(sheet, editingId, editingVersion, { name: name.trim(), grade, terms: terms.trim(), contact: contact.trim(), gradeFrom: gradeFrom.trim() });
+        const saved = await updatePerson(sheet, editingId, editingVersion, { name: name.trim(), grade, terms: terms.trim(), contact: contact.trim(), tags: personTagsText.trim(), gradeFrom: gradeFrom.trim() });
         people = people.map((p) => (p.id === saved.id ? saved : p));
       }
       reset();
@@ -856,6 +864,7 @@
         grade = gradeToday(current);
         terms = current.terms === null ? '' : String(current.terms);
         contact = current.contact ?? '';
+        personTagsText = personTags(current).join(', ');
         editingVersion = current.version;
         error = 'Someone else has saved this person since you opened it; these are the values now.';
         return;
@@ -981,6 +990,10 @@
       Contact
       <input data-testid="person-form-contact" bind:value={contact} placeholder="none" />
     </label>
+    <label>
+      Tags
+      <input data-testid="person-form-tags" bind:value={personTagsText} placeholder="comma separated" />
+    </label>
     {#if editingId !== null}
       <label>
         Grade from
@@ -1069,6 +1082,7 @@
           <button type="button" data-testid="person-alias-add" onclick={() => submitAlias(p)}>Add alias</button>
           <span>terms <span data-testid="person-terms">{p.terms ?? ''}</span></span>
           <span>contact <span data-testid="person-contact">{p.contact ?? ''}</span></span>
+          <span>tags <span data-testid="person-tags">{personTags(p).join(', ')}</span></span>
           <span>claimed <span data-testid="person-claimed">{money(claimedCents(liveClaims(p, session.today)))}</span></span>
           <span>due <span data-testid="person-due-total">{dueText(personDue(p))}</span></span>
           <span>cuts <span data-testid="person-cut-total">{money(cutTotals.get(p.id) ?? 0)}</span></span>

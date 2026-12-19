@@ -145,8 +145,8 @@ public final class SheetCloneController {
         Map<Long, Long> people = new LinkedHashMap<>();
         for (long id : ids(c, "SELECT id FROM person WHERE sheet_id = ? ORDER BY list_order, id", from)) {
             people.put(id, insert(c,
-                    "INSERT INTO person (sheet_id, name, grade, version, retired_from, held, terms, contact, origin_sheet) "
-                            + "SELECT ?, name, grade, version, retired_from, held, terms, contact, origin_sheet "
+                    "INSERT INTO person (sheet_id, name, grade, version, retired_from, held, terms, contact, origin_sheet, tags) "
+                            + "SELECT ?, name, grade, version, retired_from, held, terms, contact, origin_sheet, tags "
                             + "FROM person WHERE sheet_id = ? AND id = ?", to, from, id));
         }
         for (Map.Entry<Long, Long> p : people.entrySet()) {
