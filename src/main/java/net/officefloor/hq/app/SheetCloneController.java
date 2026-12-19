@@ -71,7 +71,7 @@ public final class SheetCloneController {
                         lines.add("SHEET_CLONE_MADE sheet=" + sheet + " by=" + user + " to=" + to);
                         lines.add("SHEET_CLONED sheet=" + to + " by=" + user + " from=" + sheet);
                         // Every person and the totals count as moved: the clone starts from nothing.
-                        Rollup.Snapshot none = new Rollup.Snapshot(Map.of(), null, null, null);
+                        Rollup.Snapshot none = new Rollup.Snapshot(Map.of(), null, null, null, null);
                         lines.addAll(Rollup.lines(to, user, none, Rollup.snapshot(c, to)));
                         c.commit();
                     } catch (RuntimeException | SQLException e) {
@@ -100,9 +100,9 @@ public final class SheetCloneController {
     private static void copy(Connection c, String from, String to, String user) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "INSERT INTO sheet (id, created_by, today, policy_date, period_numbering_from, grace_days, "
-                        + "entry_date, settle_batch, pot, fiscal_start_month) "
+                        + "entry_date, settle_batch, pot, fiscal_start_month, alert_threshold) "
                         + "SELECT ?, ?, today, policy_date, period_numbering_from, grace_days, entry_date, "
-                        + "settle_batch, pot, fiscal_start_month FROM sheet WHERE id = ?")) {
+                        + "settle_batch, pot, fiscal_start_month, alert_threshold FROM sheet WHERE id = ?")) {
             ps.setString(1, to);
             ps.setString(2, user);
             ps.setString(3, from);

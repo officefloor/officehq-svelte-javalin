@@ -20,7 +20,9 @@ import java.util.concurrent.ConcurrentHashMap;
  * overdue claim's due, uncapped; a change of the sheet's today can move it alone) is followed in the
  * audit, after the change's own lines, by a ROLLUP line per person whose figures moved (in list
  * order, by position; a new person counts as moved), then a TOTALS line when the sheet's
- * claimed-total, due-total or overdue-total moved. Figures are worked out as the front end shows them.
+ * claimed-total, due-total or overdue-total moved, then an ALERT line per person (in list order) whose
+ * due-total went from at or below the sheet's alert threshold (or no due-total) to above it. Figures
+ * are worked out as the front end shows them.
  *
  * A change is wrapped with {@link #tracked(Handler)} where it is registered in {@code Application}:
  * the sheet's figures are read before and after it, under a per-sheet lock so the lines of
@@ -38,7 +40,8 @@ public final class Rollup {
     }
 
     /** The sheet's figures: each person's by id in list order, and the sheet's totals. */
-    record Snapshot(Map<Long, Figures> people, String claimedTotal, String dueTotal, String overdueTotal) {
+    record Snapshot(Map<Long, Figures> people, String claimedTotal, String dueTotal, String overdueTotal,
+            BigDecimal alertThreshold) {
     }
 
     /** Wraps a change's handler so its rollup lines follow it in the audit. */
@@ -83,6 +86,17 @@ public final class Rollup {
             out.add("TOTALS sheet=" + sheet + " by=" + user + " claimed-total=" + after.claimedTotal()
                     + " due-total=" + after.dueTotal() + " overdue-total=" + after.overdueTotal());
         }
+        BigDecimal threshold = after.alertThreshold();
+        if (threshold != null) {
+            for (Map.Entry<Long, Figures> e : after.people().entrySet()) {
+                Figures now = e.getValue();
+                Figures was = before.people().get(e.getKey());
+                if (above(now.dueTotal(), threshold) && (was == null || !above(was.dueTotal(), threshold))) {
+                    out.add("ALERT sheet=" + sheet + " by=" + user + " name=" + now.name()
+                            + " due-total=" + now.dueTotal());
+                }
+            }
+        }
         return out;
     }
 
@@ -103,7 +117,7 @@ public final class Rollup {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
-                    return new Snapshot(people, cents(0), cents(0), cents(0));
+                    return new Snapshot(people, cents(0), cents(0), cents(0), null);
                 }
                 today = rs.getDate(1).toLocalDate();
             }
@@ -155,7 +169,7 @@ public final class Rollup {
             }
         }
         return new Snapshot(people, cents(claimedTotal), cents(trimmedSum(dueFigures)),
-                cents(trimmedSum(overdueFigures)));
+                cents(trimmedSum(overdueFigures)), SettingsController.alertThreshold(c, sheet));
     }
 
     /** The sum of figures, leaving out the single highest and single lowest when there are three or more. */
@@ -168,6 +182,11 @@ public final class Rollup {
             sum -= java.util.Collections.max(figures) + java.util.Collections.min(figures);
         }
         return sum;
+    }
+
+    /** Whether a due-total (two decimals, or n/a for none) is above the threshold. */
+    private static boolean above(String dueTotal, BigDecimal threshold) {
+        return !"n/a".equals(dueTotal) && new BigDecimal(dueTotal).compareTo(threshold) > 0;
     }
 
     private static long toCents(BigDecimal value) {

@@ -73,6 +73,9 @@ export interface Settings {
   parent: string | null;
   /** The month, 1 to 12, the sheet's fiscal year starts on the first of (1 unless set). Not dated. */
   fiscalStartMonth: number;
+  /** Two decimals, or null for off: a change that takes a person's due-total from at or below it
+   *  to above it is audited with an ALERT line. Not dated. */
+  alertThreshold: string | null;
   /** The grades' grace days in force on the sheet's today, by grade; a grade left out has none. A
    *  claim whose person's grade on its date has a grace in force on its date is overdue only once
    *  its due-by plus them is past. Dated. */
@@ -141,6 +144,8 @@ export interface SettingsChange {
   parent?: string;
   /** A month, 1 to 12; blank: 1. Not dated. */
   fiscalStartMonth?: string;
+  /** An amount with up to two decimals; blank: off. Not dated. */
+  alertThreshold?: string;
   /** A grade's grace days; blank: none. */
   gradeGrace?: Partial<Record<Grade, string>>;
   gradeGraceFrom?: Partial<Record<Grade, string>>;

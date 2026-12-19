@@ -55,6 +55,9 @@ import java.util.regex.Pattern;
  * no rate in force on a date here falls back on, then its parent's and so on up to
  * {@link #PARENT_LEVELS} levels up (see RateController); blank for none. A sheet cannot be its own
  * parent, nor name a sheet that has it as an ancestor.
+ *
+ * The alert threshold (two decimals; off when blank; not dated): a change that takes a person's
+ * due-total from at or below it (or no due-total) to above it is followed by an ALERT line (see Rollup).
  */
 public final class SettingsController {
 
@@ -98,7 +101,7 @@ public final class SettingsController {
             List<DatedValue> floorDated, List<DatedValue> latePctDated, String proofThreshold,
             Map<String, String> permissions, Integer graceDays, String noteThreshold, String entryDate,
             Map<String, Integer> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent,
-            int fiscalStartMonth) {
+            int fiscalStartMonth, String alertThreshold) {
     }
 
     /** The request body of a role set. */
@@ -119,7 +122,7 @@ public final class SettingsController {
             String graceDays, String noteThreshold, String noteThresholdFrom, String entryDate,
             Map<String, String> gradeGrace, Map<String, String> gradeGraceFrom,
             Map<String, String> gradeProofThreshold, Map<String, String> gradeProofThresholdFrom, String pot,
-            String parent, String fiscalStartMonth) {
+            String parent, String fiscalStartMonth, String alertThreshold) {
     }
 
     /** GET /api/sheets/{id}/settings — the sheet's roles and clerk limit. */
@@ -173,7 +176,7 @@ public final class SettingsController {
         String sheet = SheetController.sheetId(ctx);
         SettingsBody body = ctx.bodyAsClass(SettingsBody.class);
         if (body == null) {
-            body = new SettingsBody(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+            body = new SettingsBody(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
         }
         // The dated settings to record, in the order they are audited: key, value as stored, typed from-date.
         List<String[]> dated = new ArrayList<>();
@@ -288,6 +291,8 @@ public final class SettingsController {
         boolean setPot = body.pot() != null;
         BigDecimal pot = setPot ? amount(body.pot(), null, "pot") : null;
         LocalDate entryDate = setEntryDate ? date(body.entryDate(), "entry date") : null;
+        boolean setAlert = body.alertThreshold() != null;
+        BigDecimal alert = setAlert ? amount(body.alertThreshold(), null, "alert threshold") : null;
         boolean setParent = body.parent() != null;
         String parent = setParent ? body.parent().trim() : "";
         if (setParent && parent.equals(sheet)) {
@@ -303,12 +308,12 @@ public final class SettingsController {
             synchronized (PARENT_LOCK) {
                 saveWith(ctx, user, sheet, body, dated, datedAfter, perms, setPolicyDate, policyDate,
                         setNumberingFrom, numberingFrom, setGraceDays, graceDays, setEntryDate, entryDate,
-                        setPot, pot, setParent, parent, setFiscalStart, fiscalStart);
+                        setPot, pot, setParent, parent, setFiscalStart, fiscalStart, setAlert, alert);
             }
         } else {
             saveWith(ctx, user, sheet, body, dated, datedAfter, perms, setPolicyDate, policyDate,
                     setNumberingFrom, numberingFrom, setGraceDays, graceDays, setEntryDate, entryDate,
-                    setPot, pot, false, parent, setFiscalStart, fiscalStart);
+                    setPot, pot, false, parent, setFiscalStart, fiscalStart, setAlert, alert);
         }
     }
 
@@ -317,7 +322,8 @@ public final class SettingsController {
             List<String[]> datedAfter, Map<String, String> perms, boolean setPolicyDate, LocalDate policyDate,
             boolean setNumberingFrom, LocalDate numberingFrom, boolean setGraceDays, Integer graceDays,
             boolean setEntryDate, LocalDate entryDate, boolean setPot, BigDecimal pot, boolean setParent,
-            String parent, boolean setFiscalStart, int fiscalStart) throws SQLException {
+            String parent, boolean setFiscalStart, int fiscalStart, boolean setAlert, BigDecimal alert)
+            throws SQLException {
         try (Connection c = Database.dataSource().getConnection()) {
             LocalDate today = SheetController.today(c, sheet); // refuses a sheet that was never loaded
             if (setParent && !parent.isEmpty()) {
@@ -435,6 +441,17 @@ public final class SettingsController {
                     }
                     Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=fiscal-start-month value="
                             + fiscalStart);
+                }
+                if (setAlert) {
+                    try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET alert_threshold = ? WHERE id = ?")) {
+                        ps.setBigDecimal(1, alert);
+                        ps.setString(2, sheet);
+                        if (ps.executeUpdate() == 0) {
+                            throw new NotFoundResponse("no such sheet");
+                        }
+                    }
+                    Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=alert-threshold value="
+                            + (alert == null ? "" : alert.toPlainString()));
                 }
                 c.commit();
             } catch (RuntimeException | SQLException e) {
@@ -651,6 +668,20 @@ public final class SettingsController {
     }
 
     /** The sheet's grace days as saved; null when they are off. */
+    /** The sheet's alert threshold as saved, at scale 2; null when it is off. */
+    static BigDecimal alertThreshold(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT alert_threshold FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                BigDecimal v = rs.getBigDecimal(1);
+                return v == null ? null : v.setScale(2);
+            }
+        }
+    }
+
     /** The sheet's pot as saved, at scale 2; null when there is none. */
     static BigDecimal pot(Connection c, String sheet) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT pot FROM sheet WHERE id = ?")) {
@@ -910,6 +941,7 @@ public final class SettingsController {
         LocalDate numberingFrom = periodNumberingFrom(c, sheet);
         LocalDate entryDate = entryDate(c, sheet);
         BigDecimal pot = pot(c, sheet);
+        BigDecimal alert = alertThreshold(c, sheet);
         List<Role> roles = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT user_name, role FROM sheet_role WHERE sheet_id = ? ORDER BY user_name")) {
@@ -930,6 +962,6 @@ public final class SettingsController {
                 graceDays(c, sheet), noteThreshold == null ? null : noteThreshold.toPlainString(),
                 entryDate == null ? null : entryDate.toString(), gradeGrace(c, sheet, today),
                 gradeProofThreshold(c, sheet, today), pot == null ? null : pot.toPlainString(), parent(c, sheet),
-                fiscalStartMonth(c, sheet));
+                fiscalStartMonth(c, sheet), alert == null ? null : alert.toPlainString());
     }
 }

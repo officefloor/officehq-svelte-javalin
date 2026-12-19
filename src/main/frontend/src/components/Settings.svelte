@@ -13,7 +13,7 @@
   const sheet = session.sheet;
   parentSheet.id = null; // until this sheet's settings are read
 
-  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, floorDated: [], latePctDated: [], proofThreshold: null, noteThreshold: null, permissions: {}, graceDays: null, entryDate: null, gradeGrace: {}, gradeProofThreshold: {}, pot: null, parent: null, fiscalStartMonth: 1 });
+  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, floorDated: [], latePctDated: [], proofThreshold: null, noteThreshold: null, permissions: {}, graceDays: null, entryDate: null, gradeGrace: {}, gradeProofThreshold: {}, pot: null, parent: null, fiscalStartMonth: 1, alertThreshold: null });
 
   /** The settings that are dated, by the key of their fields; each is saved from its from-date. */
   type DatedKey = 'clerk-limit' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'grace-A' | 'grace-B' | 'grace-C' | 'late-pct' | 'cap' | 'proof-threshold' | 'proof-threshold-A' | 'proof-threshold-B' | 'proof-threshold-C' | 'note-threshold';
@@ -56,6 +56,8 @@
   let entryDateTyped = $state(false);
   let potValue = $state('');
   let potTyped = $state(false);
+  let alertThresholdValue = $state('');
+  let alertThresholdTyped = $state(false);
   let parentValue = $state('');
   let parentTyped = $state(false);
   let fiscalStartValue = $state('');
@@ -111,6 +113,8 @@
     entryDateTyped = false;
     potValue = s.pot ?? '';
     potTyped = false;
+    alertThresholdValue = s.alertThreshold ?? '';
+    alertThresholdTyped = false;
     parentValue = s.parent ?? '';
     parentTyped = false;
     parentSheet.id = s.parent;
@@ -194,6 +198,7 @@
     if (graceDaysTyped) change.graceDays = graceDaysValue.trim();
     if (entryDateTyped) change.entryDate = entryDateValue.trim();
     if (potTyped) change.pot = potValue.trim();
+    if (alertThresholdTyped) change.alertThreshold = alertThresholdValue.trim();
     if (parentTyped) change.parent = parentValue.trim();
     if (fiscalStartTyped) change.fiscalStartMonth = fiscalStartValue.trim();
     const typedPerms = PERM_ACTIONS.filter((a) => permTyped[a]);
@@ -281,6 +286,10 @@
     }
     if (change.pot && !LIMIT.test(change.pot)) {
       settingsError = 'Type the pot as an amount of 0.00 or more, with up to two decimals, or leave it blank for none.';
+      return;
+    }
+    if (change.alertThreshold && !LIMIT.test(change.alertThreshold)) {
+      settingsError = 'Type the alert threshold as an amount of 0.00 or more, with up to two decimals, or leave it blank for off.';
       return;
     }
     if (change.fiscalStartMonth && !(/^\d{1,2}$/.test(change.fiscalStartMonth) && Number(change.fiscalStartMonth) >= 1 && Number(change.fiscalStartMonth) <= 12)) {
@@ -453,6 +462,11 @@
     <label>
       Pot: shared out among each balanced pool's members as their cuts (blank: none)
       <input data-testid="setting-pot" inputmode="decimal" bind:value={potValue} onfocus={() => (potTyped = true)} oninput={() => (potTyped = true)} />
+    </label>
+    <p>Alert threshold (blank: off): <span data-testid="setting-alert-threshold-current">{settings.alertThreshold ?? ''}</span></p>
+    <label>
+      Alert threshold: a person whose due-total rises above it is alerted in the audit (blank: off)
+      <input data-testid="setting-alert-threshold" inputmode="decimal" bind:value={alertThresholdValue} onfocus={() => (alertThresholdTyped = true)} oninput={() => (alertThresholdTyped = true)} />
     </label>
     <p>Parent sheet (blank: none): <span data-testid="setting-parent-current">{settings.parent ?? ''}</span></p>
     <label>
