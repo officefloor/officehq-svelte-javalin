@@ -1,0 +1,64 @@
+{
+  "checkpoint": 211,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp211_score-lines",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet gains a score log switch (settings, on or blank, not dated; SETTING_CHANGED key=score-log value=on). While it is on, changing the sheet's today writes, before the SNAPSHOT\nlines, one line SCORE name=<name> score=<score> per person in list order, with the score as it\nstood on the day being left.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet gains a score log switch (settings, on or blank, not dated; SETTING_CHANGED key=score-log value=on). While it is on, changing the sheet's today writes, before the SNAPSHOT\nlines, one line SCORE name=<name> score=<score> per person in list order, with the score as it\nstood on the day being left.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "0aae14b3d233547110df3cb0ca7f9646f31832c1",
+  "reset_sha": "",
+  "preagent_sha": "7064553ebd00747dd89ea544f10ce5cc54352d5b",
+  "prev_sha": "7064553ebd00747dd89ea544f10ce5cc54352d5b",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8281441999999999,
+    "input_tokens": 52,
+    "output_tokens": 9574,
+    "cache_read_tokens": 1070841,
+    "cache_creation_tokens": 52786,
+    "num_turns": 26,
+    "duration_ms": 327328,
+    "duration_api_ms": 113207,
+    "model": "claude-opus-5-5",
+    "session_id": "b05b3dd1-f7e9-49b4-9b13-e16e92a25b3d",
+    "stop_reason": "success",
+    "result_text": "The score log switch is in, and `bin/e2e` passes all 4 tests (the main \"score lines\" test plus its three scenarios).\n\n**What it does:** the sheet has a new `score-log` setting that takes `on` or blank (blank means off) and isn't dated. Saving it writes `SETTING_CHANGED key=score-log value=on` (or `value=`). While it's on, changing the sheet's today writes one `SCORE name=<name> score=<score>` line per person, in list order, before the `SNAPSHOT` lines. The score is the one each person had on the day being left. If the new date is the same as the current one, nothing is written.\n\n**Changes:**\n- **Stored data:** a new migration, `V113__sheet_score_log.sql`, adds a `score_log` column to `sheet`, off by default. Cloning a sheet copies it.\n- **Settings (`SettingsController`):** saves and returns the switch. Any value other than `on` or blank is refused before anything is written.\n- **Scores on the server (`Rollup`):** scores used to be worked out only in the front end, so I added a server copy of the same rule: settled figures \u00f7 100, minus 5 per overdue claim, rounded half to even. It uses the same rules as the front end for which claims count. The test's expected scores (5, 0, then 0, 5) match, which suggests the two agree, but there are now two copies of the rule to keep in step.\n- **Changing today (`SheetController.setToday`):** writes the `SCORE` lines from the figures taken before the date moves.\n- **Front end (`Settings.svelte`, `api/settings.ts`):** a score-log input and a display of the current value (`setting-score-log` and `setting-score-log-current`). It shows an error for any value other than `on` or blank.\n\nThe Vite build passed, but I didn't run a separate Svelte type check.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8281441999999999,
+        "num_turns": 26,
+        "duration_ms": 327328,
+        "duration_api_ms": 113207,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp211.agent.jsonl",
+  "agent_diff_file": "cp211.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
