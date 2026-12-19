@@ -11,6 +11,7 @@
   import Delegations from '../components/Delegations.svelte';
   import Holidays from '../components/Holidays.svelte';
   import VoidReasons from '../components/VoidReasons.svelte';
+  import Notes from '../components/Notes.svelte';
   import Templates from '../components/Templates.svelte';
   import AuditViewer from '../components/AuditViewer.svelte';
   import TreeSearch from '../components/TreeSearch.svelte';
@@ -31,6 +32,7 @@
       <Delegations />
       <Holidays />
       <VoidReasons />
+      <Notes />
       <Templates />
       <People />
       <TreeSearch />
