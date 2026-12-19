@@ -14,7 +14,7 @@
   const sheet = session.sheet;
   parentSheet.id = null; // until this sheet's settings are read
 
-  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, floorDated: [], latePctDated: [], proofThreshold: null, noteThreshold: null, reviewThreshold: null, permissions: {}, graceDays: null, escalateAfter: null, entryDate: null, gradeGrace: {}, gradeProofThreshold: {}, pot: null, parent: null, fiscalStartMonth: 1, alertThreshold: null, rounding: null, roundingDated: [] });
+  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, floorDated: [], latePctDated: [], proofThreshold: null, noteThreshold: null, reviewThreshold: null, permissions: {}, graceDays: null, escalateAfter: null, reviewSla: null, entryDate: null, gradeGrace: {}, gradeProofThreshold: {}, pot: null, parent: null, fiscalStartMonth: 1, alertThreshold: null, rounding: null, roundingDated: [] });
 
   /** The settings that are dated, by the key of their fields; each is saved from its from-date. */
   type DatedKey = 'clerk-limit' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'grace-A' | 'grace-B' | 'grace-C' | 'late-pct' | 'cap' | 'proof-threshold' | 'proof-threshold-A' | 'proof-threshold-B' | 'proof-threshold-C' | 'note-threshold' | 'review-threshold' | 'rounding';
@@ -57,6 +57,8 @@
   let graceDaysTyped = $state(false);
   let escalateAfterValue = $state('');
   let escalateAfterTyped = $state(false);
+  let reviewSlaValue = $state('');
+  let reviewSlaTyped = $state(false);
   let entryDateValue = $state('');
   let entryDateTyped = $state(false);
   let potValue = $state('');
@@ -120,6 +122,8 @@
     graceDaysTyped = false;
     escalateAfterValue = s.escalateAfter === null ? '' : String(s.escalateAfter);
     escalateAfterTyped = false;
+    reviewSlaValue = s.reviewSla === null ? '' : String(s.reviewSla);
+    reviewSlaTyped = false;
     entryDateValue = s.entryDate ?? '';
     entryDateTyped = false;
     potValue = s.pot ?? '';
@@ -215,6 +219,7 @@
     }
     if (graceDaysTyped) change.graceDays = graceDaysValue.trim();
     if (escalateAfterTyped) change.escalateAfter = escalateAfterValue.trim();
+    if (reviewSlaTyped) change.reviewSla = reviewSlaValue.trim();
     if (entryDateTyped) change.entryDate = entryDateValue.trim();
     if (potTyped) change.pot = potValue.trim();
     if (alertThresholdTyped) change.alertThreshold = alertThresholdValue.trim();
@@ -309,6 +314,10 @@
     }
     if (change.escalateAfter && !DAYS.test(change.escalateAfter)) {
       settingsError = 'Type the escalation gap as a whole number of days, 0 or more, or leave it blank for off.';
+      return;
+    }
+    if (change.reviewSla && !DAYS.test(change.reviewSla)) {
+      settingsError = 'Type the review SLA as a whole number of days, 0 or more, or leave it blank for none.';
       return;
     }
     if (change.entryDate && !(DATE.test(change.entryDate) && !Number.isNaN(Date.parse(change.entryDate)))) {
@@ -501,6 +510,11 @@
     <label>
       Escalation gap: reminding a claim at least this many days after its previous reminder escalates it, once per claim (blank: off)
       <input data-testid="setting-escalate-after" inputmode="numeric" bind:value={escalateAfterValue} onfocus={() => (escalateAfterTyped = true)} oninput={() => (escalateAfterTyped = true)} />
+    </label>
+    <p>Review SLA (blank: none): <span data-testid="setting-review-sla-current">{settings.reviewSla ?? ''}</span></p>
+    <label>
+      Review SLA: a claim still in review more than this many days after it went to review is review-late (blank: none)
+      <input data-testid="setting-review-sla" inputmode="numeric" bind:value={reviewSlaValue} onfocus={() => (reviewSlaTyped = true)} oninput={() => (reviewSlaTyped = true)} />
     </label>
     <p>Entry date in force (blank: off): <span data-testid="setting-entry-date-current">{settings.entryDate ?? ''}</span></p>
     <label>

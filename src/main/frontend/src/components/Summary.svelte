@@ -5,7 +5,7 @@
   import type { Period } from '../api/periods';
   import { voidReasons } from '../state/voidReasons.svelte';
 
-  let { people, periods, statuses, tagDue, monthDue, gradeToday, personDue, personActive, periodDue }: {
+  let { people, periods, statuses, tagDue, monthDue, gradeToday, personDue, personActive, periodDue, reviewLateCount }: {
     /** Everyone on the sheet, retired or not, with their claims. */
     people: Person[];
     periods: Period[];
@@ -23,6 +23,8 @@
     periodDue: (p: Period) => number;
     /** Whether a person is active on the sheet's today. */
     personActive: (p: Person) => boolean;
+    /** How many REVIEW claims on the sheet are past the review SLA. */
+    reviewLateCount: number;
   } = $props();
 
   // Per grade: the people on it today, retired people excluded, how many of them are active, and
@@ -114,6 +116,7 @@
       {/each}
     </tbody>
   </table>
+  <p>Late in review: <span data-testid="summary-review-late-count">{reviewLateCount}</span></p>
   {#if voidCounts.length > 0}
     <table>
       <thead><tr><th>Void reason</th><th>Claims</th></tr></thead>

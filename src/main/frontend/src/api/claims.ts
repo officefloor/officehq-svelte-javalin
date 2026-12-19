@@ -75,6 +75,8 @@ export interface Claim {
   /** Its place in the order claims were added: a forward-only rate applies only to claims added
    *  after it was saved (see Rate.after). */
   added: number;
+  /** YYYY-MM-DD: the sheet's today on which the claim last went to REVIEW; null when it never did. */
+  reviewOn: string | null;
 }
 
 /** DRAFT when added; DRAFT -> OPEN -> SETTLED, DRAFT -> DELETED (back to DRAFT on the sheet-today it
@@ -259,6 +261,15 @@ export function lateFrom(c: Claim): string {
  *  grace days is before the sheet's today. */
 export function overdue(c: Claim, today: string): boolean {
   return isOpen(c) && !deferred(c, today) && lateFrom(c) < today;
+}
+
+/** Whether a REVIEW claim is past the review SLA: its review day plus the SLA days (null: none) is
+ *  before the sheet's today. */
+export function reviewLate(c: Claim, today: string, sla: number | null): boolean {
+  if (c.status !== 'REVIEW' || c.reviewOn === null || sla === null) return false;
+  const d = new Date(c.reviewOn + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() + sla);
+  return d.toISOString().slice(0, 10) < today;
 }
 
 /** The sum of the amounts of the claims that count (OPEN, PENDING and SETTLED), leaving out

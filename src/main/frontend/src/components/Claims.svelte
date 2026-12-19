@@ -10,7 +10,7 @@
   import { HttpError } from '../api/http';
   import { getClaimTimeline } from '../api/audit';
   import {
-    AMOUNT, CLAIM_AMOUNT, addClaim, deferClaim, remindClaim, deferred, dueBy, overdue, changeClaimStatus, redateClaim, resettleClaim, splitClaim, addClaimProof, addClaimComment, addClaimLine, updateClaim, lockClaim, unlockClaim, lockedBy, refTaken, tagList, type Claim, type ClaimAction,
+    AMOUNT, CLAIM_AMOUNT, addClaim, deferClaim, remindClaim, deferred, dueBy, overdue, reviewLate, changeClaimStatus, redateClaim, resettleClaim, splitClaim, addClaimProof, addClaimComment, addClaimLine, updateClaim, lockClaim, unlockClaim, lockedBy, refTaken, tagList, type Claim, type ClaimAction,
   } from '../api/claims';
   import { claimDueCents, dueText, type Rates } from '../api/rates';
   import { reassignClaim, type GradeFrom, type Person } from '../api/people';
@@ -19,7 +19,7 @@
   // What a claim's late charge is worked out from.
   let lateTerms = $derived({ today: session.today, pct: late.pct, policyDate: late.policyDate, rounding: late.rounding });
 
-  let { personId, claims, rates, periods, grades, people, onchange, onreassign }: {
+  let { personId, claims, rates, periods, grades, people, reviewSla, onchange, onreassign }: {
     personId: number;
     claims: Claim[];
     /** Every rate on the sheet; a claim's due uses its person's grade's rate in force on its date. */
@@ -30,6 +30,8 @@
     grades: GradeFrom[];
     /** Everyone on the sheet: a claim may be moved to any of them but its own person. */
     people: Person[];
+    /** The sheet's review SLA in days; null for none. */
+    reviewSla: number | null;
     onchange: (claims: Claim[]) => void;
     /** Both people a claim moved between, as they now are. */
     onreassign: (people: Person[]) => void;
@@ -714,6 +716,7 @@
         <span>due by <span data-testid="claim-due-by">{dueBy(c)}</span></span>
         <span>overdue <span data-testid="claim-overdue">{overdue(c, session.today) ? 'yes' : 'no'}</span></span>
         <span data-testid="claim-status">{c.status}</span>
+        <span>review late <span data-testid="claim-review-late">{reviewLate(c, session.today, reviewSla) ? 'yes' : 'no'}</span></span>
         <span>batch <span data-testid="claim-batch">{c.settleBatch ?? ''}</span></span>
         <span>stated <span data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</span></span>
         <span>opened by <span data-testid="claim-opened-by">{c.openedBy ?? ''}</span></span>

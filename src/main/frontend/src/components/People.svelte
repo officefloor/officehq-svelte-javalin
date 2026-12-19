@@ -5,7 +5,7 @@
   import { session } from '../state/session.svelte';
   import { HttpError } from '../api/http';
   import { GRADES, addAlias, bulkGrade, bulkRetire, gradeOn, isActive, addPatron, addPerson, importPeople, cancelStatement, holdCovers, holdPerson, liveClaims, listPeople, mergePerson, movePerson, personTags, transferPerson, patronShares, shareOf, quickAdd, retirePerson, unretirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
-  import { AMOUNT, bulkOpen, bulkReassign, bulkRedate, bulkSettle, cents, listTags, pasteClaims, claimedCents, money, statusCounts, tagList, type BulkOpened, type BulkReassigned, type BulkRedated, type BulkSettled, type Claim } from '../api/claims';
+  import { AMOUNT, reviewLate, bulkOpen, bulkReassign, bulkRedate, bulkSettle, cents, listTags, pasteClaims, claimedCents, money, statusCounts, tagList, type BulkOpened, type BulkReassigned, type BulkRedated, type BulkSettled, type Claim } from '../api/claims';
   import { selection } from '../state/selection.svelte';
   import { agedCents, claimDueCents, DATE, dueText, listRates, overdueCents, personDueCents, settledOpenCents, type Rates as GradeRates } from '../api/rates';
   import Claims from './Claims.svelte';
@@ -35,6 +35,8 @@
   let loadError = $state('');
   let rates = $state<GradeRates>([]);
   let periods = $state<Period[]>([]);
+  /** The sheet's review SLA in days; null for none. */
+  let reviewSla = $state<number | null>(null);
   /** The sheet's plans, in the order they were added. */
   let plans = $state<Plan[]>([]);
   /** Every tag ever given to a claim on the sheet, as the store held them when the sheet was loaded. */
@@ -844,6 +846,7 @@
       cap.cents = settings.cap === null ? null : cents(settings.cap);
       ratesParent = settings.parent;
       parentSheet.id = settings.parent;
+      reviewSla = settings.reviewSla;
       loadError = '';
     } catch {
       loadError = 'Could not load the people on this sheet.';
@@ -980,6 +983,7 @@
 <Crews {people} {personDue} bind:crews />
 <Summary {people} {periods} {statuses} {tagDue} {monthDue} {gradeToday} {personDue}
   personActive={(p) => isActive(p, session.today)}
+  reviewLateCount={people.reduce((n, p) => n + p.claims.filter((c) => reviewLate(c, session.today, reviewSla)).length, 0)}
   periodDue={(pd) => periodDueCents(pd, people, rates, floor.dated, lateTerms)} />
 <ClassicSummary {periods} dueTotal={classicDueTotal}
   periodDue={(pd) => classicPeriodDueCents(pd, people, rates, floor.dated, lateTerms)} />
@@ -1293,7 +1297,7 @@
           <button type="button" data-testid="person-transfer" onclick={() => transfer(p)}>Transfer</button>
           {#if rowError?.id === p.id}<p data-testid="person-error" role="alert">{rowError.message}</p>{/if}
           <Plans personId={p.id} plans={plans.filter((pl) => pl.personId === p.id)} onchange={(ps) => (plans = ps)} />
-          <Claims personId={p.id} claims={p.claims} rates={rates} {periods} grades={p.grades} {people}
+          <Claims personId={p.id} claims={p.claims} rates={rates} {periods} grades={p.grades} {people} {reviewSla}
             onchange={(claims) => setClaims(p.id, claims)} onreassign={replacePeople} />
         </li>
       {/each}

@@ -65,6 +65,10 @@ import java.util.regex.Pattern;
  * a claim whose previous reminder was at least that many days before the sheet's today writes an
  * ESCALATE line after its REMIND, once per claim ever (see ClaimController#remind).
  *
+ * The review SLA (review-sla; a whole number of days; none when blank; not dated): a REVIEW claim
+ * whose review day (the sheet's today when it went to REVIEW) plus it is before the sheet's today is
+ * review-late.
+ *
  * The rounding mode (dated, like the floor): half-up or half-even, blank for none. A claim whose date has
  * one in force rounds every live figure by it; one with none in force on its date rounds by the policy date.
  */
@@ -115,7 +119,7 @@ public final class SettingsController {
             Map<String, String> permissions, Integer graceDays, String noteThreshold, String entryDate,
             Map<String, Integer> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent,
             int fiscalStartMonth, String alertThreshold, String rounding, List<DatedValue> roundingDated, String reviewThreshold,
-            Integer escalateAfter) {
+            Integer escalateAfter, Integer reviewSla) {
     }
 
     /** The request body of a role set. */
@@ -137,7 +141,7 @@ public final class SettingsController {
             Map<String, String> gradeGrace, Map<String, String> gradeGraceFrom,
             Map<String, String> gradeProofThreshold, Map<String, String> gradeProofThresholdFrom, String pot,
             String parent, String fiscalStartMonth, String alertThreshold, String rounding, String roundingFrom,
-            String reviewThreshold, String reviewThresholdFrom, String escalateAfter) {
+            String reviewThreshold, String reviewThresholdFrom, String escalateAfter, String reviewSla) {
     }
 
     /** GET /api/sheets/{id}/settings — the sheet's roles and clerk limit. */
@@ -191,7 +195,7 @@ public final class SettingsController {
         String sheet = SheetController.sheetId(ctx);
         SettingsBody body = ctx.bodyAsClass(SettingsBody.class);
         if (body == null) {
-            body = new SettingsBody(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+            body = new SettingsBody(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
         }
         // The dated settings to record, in the order they are audited: key, value as stored, typed from-date.
         List<String[]> dated = new ArrayList<>();
@@ -313,6 +317,14 @@ public final class SettingsController {
             }
             escalateAfter = Integer.parseInt(body.escalateAfter().trim());
         }
+        boolean setReviewSla = body.reviewSla() != null;
+        Integer reviewSla = null;
+        if (setReviewSla && !body.reviewSla().trim().isEmpty()) {
+            if (!DAYS.matcher(body.reviewSla().trim()).matches()) {
+                throw new BadRequestResponse("the review SLA must be a whole number of days, 0 or more, or blank");
+            }
+            reviewSla = Integer.parseInt(body.reviewSla().trim());
+        }
         boolean setFiscalStart = body.fiscalStartMonth() != null;
         int fiscalStart = 1;
         if (setFiscalStart && !body.fiscalStartMonth().trim().isEmpty()) {
@@ -343,12 +355,14 @@ public final class SettingsController {
             synchronized (PARENT_LOCK) {
                 saveWith(ctx, user, sheet, body, dated, datedAfter, perms, setPolicyDate, policyDate,
                         setNumberingFrom, numberingFrom, setGraceDays, graceDays, setEntryDate, entryDate,
-                        setPot, pot, setParent, parent, setFiscalStart, fiscalStart, setAlert, alert, setEscalate, escalateAfter);
+                        setPot, pot, setParent, parent, setFiscalStart, fiscalStart, setAlert, alert, setEscalate, escalateAfter,
+                        setReviewSla, reviewSla);
             }
         } else {
             saveWith(ctx, user, sheet, body, dated, datedAfter, perms, setPolicyDate, policyDate,
                     setNumberingFrom, numberingFrom, setGraceDays, graceDays, setEntryDate, entryDate,
-                    setPot, pot, false, parent, setFiscalStart, fiscalStart, setAlert, alert, setEscalate, escalateAfter);
+                    setPot, pot, false, parent, setFiscalStart, fiscalStart, setAlert, alert, setEscalate, escalateAfter,
+                        setReviewSla, reviewSla);
         }
     }
 
@@ -358,7 +372,7 @@ public final class SettingsController {
             boolean setNumberingFrom, LocalDate numberingFrom, boolean setGraceDays, Integer graceDays,
             boolean setEntryDate, LocalDate entryDate, boolean setPot, BigDecimal pot, boolean setParent,
             String parent, boolean setFiscalStart, int fiscalStart, boolean setAlert, BigDecimal alert,
-            boolean setEscalate, Integer escalateAfter) throws SQLException {
+            boolean setEscalate, Integer escalateAfter, boolean setReviewSla, Integer reviewSla) throws SQLException {
         try (Connection c = Database.dataSource().getConnection()) {
             LocalDate today = SheetController.today(c, sheet); // refuses a sheet that was never loaded
             if (setParent && !parent.isEmpty()) {
@@ -502,6 +516,21 @@ public final class SettingsController {
                     }
                     Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=escalate-after value="
                             + (escalateAfter == null ? "" : escalateAfter));
+                }
+                if (setReviewSla) {
+                    try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET review_sla = ? WHERE id = ?")) {
+                        if (reviewSla == null) {
+                            ps.setNull(1, java.sql.Types.INTEGER);
+                        } else {
+                            ps.setInt(1, reviewSla);
+                        }
+                        ps.setString(2, sheet);
+                        if (ps.executeUpdate() == 0) {
+                            throw new NotFoundResponse("no such sheet");
+                        }
+                    }
+                    Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=review-sla value="
+                            + (reviewSla == null ? "" : reviewSla));
                 }
                 c.commit();
             } catch (RuntimeException | SQLException e) {
@@ -720,6 +749,20 @@ public final class SettingsController {
     /** The sheet's escalation gap in days as saved; null when it is off. */
     static Integer escalateAfter(Connection c, String sheet) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT escalate_after FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                int v = rs.getInt(1);
+                return rs.wasNull() ? null : v;
+            }
+        }
+    }
+
+    /** The sheet's review SLA in days as saved; null when there is none. */
+    static Integer reviewSla(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT review_sla FROM sheet WHERE id = ?")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
@@ -1050,6 +1093,7 @@ public final class SettingsController {
                 gradeProofThreshold(c, sheet, today), pot == null ? null : pot.toPlainString(), parent(c, sheet),
                 fiscalStartMonth(c, sheet), alert == null ? null : alert.toPlainString(),
                 mode == null || mode.getValue().isEmpty() ? null : mode.getValue(), modesDated,
-                reviewThreshold == null ? null : reviewThreshold.toPlainString(), escalateAfter(c, sheet));
+                reviewThreshold == null ? null : reviewThreshold.toPlainString(), escalateAfter(c, sheet),
+                reviewSla(c, sheet));
     }
 }
