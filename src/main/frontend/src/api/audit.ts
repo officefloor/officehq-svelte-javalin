@@ -10,3 +10,8 @@ export function getAuditLines(sheet: string, name: string): Promise<string[]> {
 export function getClaimTimeline(sheet: string, claimId: number): Promise<string[]> {
   return getJson<string[]>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${claimId}/timeline`);
 }
+
+/** The sheet's activity: one line `<user> <EVENT> <count>` per user and event, sorted by user then event. */
+export function getActivity(sheet: string): Promise<string[]> {
+  return getJson<string[]>(`/api/sheets/${encodeURIComponent(sheet)}/activity`);
+}

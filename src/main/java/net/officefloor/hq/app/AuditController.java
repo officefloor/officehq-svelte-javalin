@@ -143,6 +143,36 @@ public final class AuditController {
         ctx.json(out);
     }
 
+    /**
+     * GET /api/sheets/{id}/activity — the sheet's activity: for every user and every event in the
+     * sheet's audit lines, one line {@code <user> <EVENT> <count>}, sorted by user then event.
+     */
+    public static void activity(Context ctx) throws SQLException {
+        SheetController.user(ctx);
+        String sheet = SheetController.sheetId(ctx);
+        String mark = " sheet=" + sheet + " ";
+        java.util.TreeMap<String, java.util.TreeMap<String, Integer>> counts = new java.util.TreeMap<>();
+        for (String line : Audit.lines()) {
+            if (!(line + " ").contains(mark)) {
+                continue;
+            }
+            java.util.Map<String, List<String>> fields = fields(line);
+            if (!fields.getOrDefault("sheet", List.of()).contains(sheet)) {
+                continue;
+            }
+            List<String> by = fields.getOrDefault("by", List.of());
+            int space = line.indexOf(' ');
+            if (by.isEmpty() || space <= 0) {
+                continue;
+            }
+            counts.computeIfAbsent(by.get(0), k -> new java.util.TreeMap<>())
+                    .merge(line.substring(0, space), 1, Integer::sum);
+        }
+        List<String> out = new ArrayList<>();
+        counts.forEach((user, events) -> events.forEach((event, n) -> out.add(user + " " + event + " " + n)));
+        ctx.json(out);
+    }
+
     /** The line's fields: each key with its values, in order. */
     private static java.util.Map<String, List<String>> fields(String line) {
         java.util.Map<String, List<String>> out = new java.util.HashMap<>();

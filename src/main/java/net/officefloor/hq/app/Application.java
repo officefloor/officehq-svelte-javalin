@@ -139,6 +139,7 @@ public class Application {
             config.routes.get("/api/sheets/{id}/notes", NoteController::list);
             config.routes.post("/api/sheets/{id}/notes", Rollup.tracked(NoteController::add));
             config.routes.get("/api/sheets/{id}/audit", AuditController::list);
+            config.routes.get("/api/sheets/{id}/activity", AuditController::activity);
             config.routes.get("/api/sheets/{id}/claims/{claimId}/timeline", AuditController::timeline);
             config.routes.post("/api/sheets/{id}/void-reasons", Rollup.tracked(VoidReasonController::add));
             config.routes.get("/api/sheets/{id}/pools", PoolController::list);
