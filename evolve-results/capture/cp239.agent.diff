@@ -1,0 +1,38 @@
+diff --git a/src/main/frontend/src/api/periods.ts b/src/main/frontend/src/api/periods.ts
+index c8469252..6f0374fd 100644
+--- a/src/main/frontend/src/api/periods.ts
++++ b/src/main/frontend/src/api/periods.ts
+@@ -206,6 +206,12 @@ export function statusAt(c: Claim, day: string): ClaimStatus | null {
+   return status;
+ }
+ 
++/** How many claims belong to a period: those due by a day in it, VOID and DELETED claims left out. */
++export function periodClaimsCount(period: Period, people: Person[]): number {
++  return people.reduce((n, p) => n + p.claims.filter((c) =>
++    c.dueBy >= period.from && c.dueBy <= period.to && c.status !== 'VOID' && c.status !== 'DELETED').length, 0);
++}
++
+ /** A period's due-total in cents: the sum of everyone's due-total for it. */
+ export function periodDueCents(period: Period, people: Person[], rates: Rates, floor: DatedValue[], late: Late): number {
+   return people.reduce((sum, p) => sum + personPeriodDueCents(period, p, rates, floor, late), 0);
+diff --git a/src/main/frontend/src/components/Periods.svelte b/src/main/frontend/src/components/Periods.svelte
+index 15728c6c..dd1d0a85 100644
+--- a/src/main/frontend/src/components/Periods.svelte
++++ b/src/main/frontend/src/components/Periods.svelte
+@@ -9,7 +9,7 @@
+   import type { Rates } from '../api/rates';
+   import { DATE } from '../api/rates';
+   import { fiscal, fiscalYear } from '../state/fiscal.svelte';
+-  import { addPeriod, generatePeriods, generateFiscalYear, generateQuarters, rolloverYear, undoRollover, importOpenings, closePeriod, softClosePeriod, reopenPeriod, lockPeriod, periodDueCents, type Period } from '../api/periods';
++  import { addPeriod, generatePeriods, generateFiscalYear, generateQuarters, rolloverYear, undoRollover, importOpenings, closePeriod, softClosePeriod, reopenPeriod, lockPeriod, periodDueCents, periodClaimsCount, type Period } from '../api/periods';
+ 
+   // What a claim's late charge is worked out from.
+   let lateTerms = $derived({ today: viewDay(), pct: late.pct, policyDate: late.policyDate, rounding: late.rounding });
+@@ -296,6 +296,7 @@
+           <span data-testid="period-name">{p.name}</span>
+           <span data-testid="period-from">{p.from}</span> to <span data-testid="period-to">{p.to}</span>
+           <span>due <span data-testid="period-due-total">{fig(money(periodDueCents(p, people, rates, floor.dated, lateTerms)))}</span></span>
++          <span>claims <span data-testid="period-claims-count">{periodClaimsCount(p, people)}</span></span>
+           <span>cap <span data-testid="period-cap">{fig(p.cap ?? '')}</span></span>
+           <span data-testid="period-fy">{fiscalYear(p.from, fiscal.startMonth)}</span>
+           <span>closed <span data-testid="period-closed">{p.closed ? 'yes' : p.softClosed ? 'soft' : 'no'}</span></span>
