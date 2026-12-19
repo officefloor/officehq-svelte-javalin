@@ -29,9 +29,16 @@ public final class StatementController {
     private StatementController() {
     }
 
-    /** A person's statements as the front end sees them: how many, and the last one's due-total and date. */
-    public record Summary(long count, String statedTotal, String date) {
-        static final Summary NONE = new Summary(0, null, null);
+    /**
+     * A person's statements as the front end sees them: how many, the last one's due-total and date, and
+     * every statement standing, oldest first (by date, then by their place among the person's statements).
+     */
+    public record Summary(long count, String statedTotal, String date, List<Line> lines) {
+        static final Summary NONE = new Summary(0, null, null, List.of());
+    }
+
+    /** One statement standing: its date (YYYY-MM-DD) and due-total (two decimals, or n/a). */
+    public record Line(String date, String dueTotal) {
     }
 
     /** A statement's optional date: blank takes it now; else a date on or before the sheet's today. */
@@ -263,20 +270,24 @@ public final class StatementController {
      */
     static Map<Long, Summary> summaries(Connection c, String sheet) throws SQLException {
         Map<Long, Summary> out = new HashMap<>();
+        Map<Long, List<Line>> lines = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT s.person_id, COUNT(*) OVER (PARTITION BY s.person_id) cnt, s.due_total, s.statement_date, "
                         + "ROW_NUMBER() OVER (PARTITION BY s.person_id ORDER BY s.seq DESC, s.id DESC) rn "
-                        + "FROM statement s WHERE s.sheet_id = ?")) {
+                        + "FROM statement s WHERE s.sheet_id = ? "
+                        + "ORDER BY s.person_id, s.statement_date, s.seq, s.id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    if (rs.getLong(5) != 1) {
-                        continue;
-                    }
+                    long person = rs.getLong(1);
                     BigDecimal due = rs.getBigDecimal(3);
-                    out.put(rs.getLong(1), new Summary(rs.getLong(2),
-                            due == null ? "n/a" : due.setScale(2).toPlainString(),
-                            rs.getDate(4).toLocalDate().toString()));
+                    String figure = due == null ? "n/a" : due.setScale(2).toPlainString();
+                    String date = rs.getDate(4).toLocalDate().toString();
+                    List<Line> own = lines.computeIfAbsent(person, k -> new ArrayList<>());
+                    own.add(new Line(date, figure));
+                    if (rs.getLong(5) == 1) {
+                        out.put(person, new Summary(rs.getLong(2), figure, date, own));
+                    }
                 }
             }
         }

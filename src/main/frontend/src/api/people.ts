@@ -53,6 +53,8 @@ export interface Person {
   statedTotal: string | null;
   /** The sheet's today when the last statement was taken (YYYY-MM-DD); null before the first. */
   statementDate: string | null;
+  /** Every statement standing, oldest first: its date (YYYY-MM-DD) and due-total (two decimals or n/a). */
+  statementLines: { date: string; dueTotal: string }[];
   /** The date the person is retired from (YYYY-MM-DD); null when not retired. Any date set counts
    *  as retired at once; from the day today reaches it, their open claims leave the live totals. */
   retiredFrom: string | null;

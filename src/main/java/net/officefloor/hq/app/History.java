@@ -307,6 +307,31 @@ public final class History implements org.h2.api.Trigger {
                 ps.setString(2, sheet);
                 ps.executeUpdate();
             }
+            // The sheet's ancestors (its parent, theirs, up to three levels), whose rates its grades fall
+            // back on: each one's row and rates as they stand now, so the view reads its parents' rates too.
+            java.util.Set<String> seen = new java.util.HashSet<>(List.of(sheet));
+            String at = sheet;
+            for (int level = 0; level < 3; level++) {
+                String parent = null;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT parent_id FROM " + SCHEMA + ".sheet WHERE id = ?")) {
+                    ps.setString(1, at);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (rs.next()) {
+                            parent = rs.getString(1);
+                        }
+                    }
+                }
+                if (parent == null || !seen.add(parent)) {
+                    break;
+                }
+                try (Statement st = c.createStatement()) {
+                    String id = "'" + parent.replace("'", "''") + "'";
+                    st.execute("INSERT INTO " + SCHEMA + ".sheet SELECT * FROM PUBLIC.sheet WHERE id = " + id);
+                    st.execute("INSERT INTO " + SCHEMA + ".rate SELECT * FROM PUBLIC.rate WHERE sheet_id = " + id);
+                }
+                at = parent;
+            }
             try (Statement st = c.createStatement()) {
                 st.execute("SET SCHEMA " + SCHEMA);
             }

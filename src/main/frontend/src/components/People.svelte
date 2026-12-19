@@ -1189,6 +1189,9 @@
           {#if shows('statement-date')}<span>on <span data-testid="person-statement-date">{p.statementDate ?? ''}</span></span>{/if}
           {#if shows('retired')}<span>retired <span data-testid="person-retired">{p.retiredFrom !== null ? 'yes' : 'no'}</span></span>{/if}
           <span>from <span data-testid="person-retired-from">{p.retiredFrom ?? ''}</span></span>
+          <ul data-testid="person-statement-lines">
+            {#each p.statementLines ?? [] as l, i (i)}<li data-testid="person-statement-line-line">{l.date} {fig(l.dueTotal)}</li>{/each}
+          </ul>
           <ul data-testid="person-retirements">
             {#each p.retirements as r, i (i)}<li data-testid="person-retirement-line">{r.from} to {r.to}</li>{/each}
           </ul>

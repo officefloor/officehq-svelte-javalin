@@ -37,7 +37,7 @@ public final class PersonController {
             long statementCount, String statedTotal, String statementDate, String retiredFrom, boolean held,
             List<Long> patrons, List<GradeFrom> grades, List<Hold> holds, List<String> watchers, Integer terms,
             String contact, List<String> aliases, boolean clashing, String origin, List<Retirement> retirements,
-            String tags, List<String> snapshots) {
+            String tags, List<String> snapshots, List<StatementController.Line> statementLines) {
 
         /**
          * The person with their grade history; their grade is the one in force on {@code today}. Clashing:
@@ -49,7 +49,7 @@ public final class PersonController {
                 boolean clashing, String origin, List<Retirement> retirements, String tags, List<String> snapshots) {
             this(id, name, gradeOn(grades, today), version, claims, s.count(), s.statedTotal(), s.date(), retiredFrom,
                     !holds.isEmpty(), patrons, grades, holds, watchers, terms, contact, aliases, clashing, origin,
-                    retirements, tags, snapshots);
+                    retirements, tags, snapshots, s.lines());
         }
     }
 
