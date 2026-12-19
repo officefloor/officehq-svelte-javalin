@@ -123,10 +123,10 @@ public final class SheetCloneController {
                         + "SELECT ?, action, roles FROM sheet_permission WHERE sheet_id = ?",
                 "INSERT INTO sheet_role (sheet_id, user_name, role) "
                         + "SELECT ?, user_name, role FROM sheet_role WHERE sheet_id = ?",
-                "INSERT INTO rate (sheet_id, grade, pct, from_date, to_date, version) "
-                        + "SELECT ?, grade, pct, from_date, to_date, version FROM rate WHERE sheet_id = ?",
-                "INSERT INTO rate_version (sheet_id, grade, from_date, version, pct, to_date) "
-                        + "SELECT ?, grade, from_date, version, pct, to_date FROM rate_version WHERE sheet_id = ?",
+                "INSERT INTO rate (sheet_id, grade, pct, from_date, to_date, version, after_added) "
+                        + "SELECT ?, grade, pct, from_date, to_date, version, after_added FROM rate WHERE sheet_id = ?",
+                "INSERT INTO rate_version (sheet_id, grade, from_date, version, pct, to_date, after_added) "
+                        + "SELECT ?, grade, from_date, version, pct, to_date, after_added FROM rate_version WHERE sheet_id = ?",
                 "INSERT INTO holiday (sheet_id, holiday_date) "
                         + "SELECT ?, holiday_date FROM holiday WHERE sheet_id = ?",
                 "INSERT INTO void_reason (sheet_id, reason, seq) "
@@ -240,10 +240,10 @@ public final class SheetCloneController {
                 try (PreparedStatement ps = c.prepareStatement(
                         "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, status, settled_due, opened_by, "
                                 + "due_by, deferred_until, proofs, late_entry, reminded_on, ext_ref, tags, void_reason, "
-                                + "edited_by, settle_batch, terms) "
+                                + "edited_by, settle_batch, terms, added_seq) "
                                 + "SELECT ?, ?, amount, claim_date, note, status, settled_due, opened_by, "
                                 + "due_by, deferred_until, proofs, late_entry, reminded_on, ext_ref, tags, void_reason, "
-                                + "edited_by, settle_batch, terms FROM claim WHERE id = ? AND sheet_id = ?",
+                                + "edited_by, settle_batch, terms, added_seq FROM claim WHERE id = ? AND sheet_id = ?",
                         Statement.RETURN_GENERATED_KEYS)) {
                     ps.setString(1, to);
                     ps.setLong(2, p.getValue());

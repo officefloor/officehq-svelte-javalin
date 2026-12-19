@@ -72,6 +72,9 @@ export interface Claim {
   /** The claim's lines, in the order added, each as "<label> <qty> x <unit>"; a claim with lines has
    *  their total as its amount. */
   lines: string[];
+  /** Its place in the order claims were added: a forward-only rate applies only to claims added
+   *  after it was saved (see Rate.after). */
+  added: number;
 }
 
 /** DRAFT when added; DRAFT -> OPEN -> SETTLED, DRAFT -> DELETED (back to DRAFT on the sheet-today it

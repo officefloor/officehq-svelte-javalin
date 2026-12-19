@@ -16,6 +16,13 @@ export interface Rate {
   /** How many versions it has: 1 when first set, one more each time its grade and from-date are set
    *  again. The newest is the one shown, and in force. */
   version: number;
+  /** For a forward-only version (saved with a from-date on or after the sheet's today): the highest
+   *  claim added-order when it was saved — it applies only to claims added after it (Claim.added).
+   *  Null: it applies to every claim. */
+  after: number | null;
+  /** Its older versions, newest first: a claim this version does not apply to takes the newest of
+   *  them that does (none: as if this grade had no rate from this from-date). */
+  earlier: { pct: string; to: string | null; after: number | null }[];
 }
 
 /** Every rate on a sheet, by grade then from-date (the one with none first), then those of its
@@ -76,6 +83,22 @@ function levelRateOn(rates: Rates, grade: Grade, date: string, level: number): s
   }
   if (best?.to != null && best.to < date) return undefined;
   return best?.pct;
+}
+
+/** The rates that apply to a claim with the added-order given: each grade and from-date's newest
+ *  version that applies to it (see Rate.after), those with none left out. The rate in force (as
+ *  listed, previewed and shown) is the newest version regardless; only a claim's figure uses these. */
+export function ratesForClaim(rates: Rates, added: number): Rates {
+  const out: Rates = [];
+  for (const r of rates) {
+    if (r.after === null || added > r.after) {
+      out.push(r);
+      continue;
+    }
+    const v = (r.earlier ?? []).find((e) => e.after === null || added > e.after);
+    if (v !== undefined) out.push({ ...r, pct: v.pct, to: v.to, after: v.after });
+  }
+  return out;
 }
 
 /** How a figure rounds to the cent: half up, or half to even. */
@@ -172,12 +195,12 @@ export function personRateOn(rates: Rates, grades: GradeFrom[], date: string): s
 
 /** A claim's figure in cents: the figure fixed when it was settled, or else the figure its person's
  *  last statement bound it to (unless it is PENDING: then it is live), or else (live) its rate figure: its
- *  amount times the rate in force on its date of the grade its person has in force on its date (no floor:
+ *  amount times the rate in force on its date (among those that apply to it, see ratesForClaim) of the grade its person has in force on its date (no floor:
  *  the floor is applied last, see claimDueCents); null when it has none. */
 export function claimFigureCents(c: Claim, rates: Rates, grades: GradeFrom[], late: Late): number | null {
   if (c.settledDue !== null) return cents(c.settledDue);
   if (c.stated && c.status !== 'PENDING') return c.statedDue === null ? null : cents(c.statedDue);
-  return dueCents(cents(c.amount), personRateOn(rates, grades, c.date), rounding(c, late));
+  return dueCents(cents(c.amount), personRateOn(ratesForClaim(rates, c.added), grades, c.date), rounding(c, late));
 }
 
 /** A claim's due in cents: a settled claim's frozen figure; else the greater of the sheet's floor in
@@ -263,7 +286,7 @@ export function agedCents(claims: Claim[], rates: Rates, grades: GradeFrom[], fl
  *  keeps its figure, so it does not change; a settled claim is not counted. */
 export function ratePreviewCents(people: { grades: GradeFrom[]; claims: Claim[] }[], rates: Rates, grade: Grade,
   pct: string, floor: DatedValue[], late: Late): { count: number; diff: number } {
-  const candidate: Rates = [...rates.filter((r) => r.grade !== grade), { grade, pct, from: null, to: null, level: 0, version: 1 }];
+  const candidate: Rates = [...rates.filter((r) => r.grade !== grade), { grade, pct, from: null, to: null, level: 0, version: 1, after: null, earlier: [] }];
   let count = 0;
   let diff = 0;
   for (const p of people) {
