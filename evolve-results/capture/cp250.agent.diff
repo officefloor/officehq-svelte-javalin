@@ -1,0 +1,124 @@
+diff --git a/src/main/frontend/src/api/settings.ts b/src/main/frontend/src/api/settings.ts
+index ea7f3ed0..d4d7241b 100644
+--- a/src/main/frontend/src/api/settings.ts
++++ b/src/main/frontend/src/api/settings.ts
+@@ -152,13 +152,15 @@ export function getSettings(sheet: string): Promise<Settings> {
+ }
+ 
+ /** A policy version as shown: its number, its from-date (null: it counts always), the setting saved
+- *  with it and its value, and the number of the sheet's claims whose policy version it is. */
++ *  with it and its value, the number of the sheet's claims whose policy version it is, and the due
++ *  of those of them that count in the live totals, added up (two decimals). */
+ export interface PolicyVersion {
+   version: number;
+   from: string | null;
+   key: string;
+   value: string;
+   claims: number;
++  dueTotal: string;
+ }
+ 
+ /** The sheet's policy versions, oldest first. */
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index a9f7c51a..f551bb36 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -10,6 +10,7 @@
+   import { PROOF_KINDS, cents } from '../api/claims';
+   import { DATE, PCT } from '../api/rates';
+   import { type Grade } from '../api/people';
++  import { downloadCsv } from '../lib/csv';
+   import { DAYS, WHOLE, LIMIT, PERM, PERM_ACTIONS, ROLES, ROUNDING_MODES, STANDING, getPolicyVersions, getSettings, saveSettings, setRole, type PermAction, type PolicyVersion, type Settings, type SettingsChange } from '../api/settings';
+ 
+   const sheet = session.sheet;
+@@ -27,6 +28,21 @@
+       policyError = 'Could not read the policy versions.';
+     }
+   }
++  let policyExportError = $state('');
++
++  /** Download the policy versions as a CSV file, oldest first, each with its claims' count and the
++   *  due of those that count, added up. */
++  async function exportPolicy() {
++    policyExportError = '';
++    try {
++      const versions = await getPolicyVersions(sheet);
++      downloadCsv([['version', 'from', 'key', 'value', 'claims', 'due-total'],
++        ...versions.map((v) => [String(v.version), v.from ?? '', v.key, v.value, String(v.claims), v.dueTotal])],
++        `policy-${sheet}.csv`);
++    } catch {
++      policyExportError = 'Could not export the policy versions.';
++    }
++  }
+   parentSheet.id = null; // until this sheet's settings are read
+ 
+   let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, capDated: [], policyVersions: [], floorDated: [], latePctDated: [], proofThreshold: null, noteThreshold: null, reviewThreshold: null, permissions: {}, graceDays: null, escalateAfter: null, reviewSla: null, pendingSla: null, maxOpen: null, scoreMid: null, scoreHigh: null, scoreLog: null, proofKinds: '', defaultGrade: null, entryDate: null, gradeGrace: {}, gradeProofThreshold: {}, pot: null, parent: null, fiscalStartMonth: 1, alertThreshold: null, rounding: null, roundingDated: [], gradeClerkLimit: {} });
+@@ -563,6 +579,8 @@
+     <p>Policy version: <span data-testid="policy-version">{settings.policyVersions.length}</span></p>
+     <button type="button" data-testid="policy-show" onclick={showPolicy}>Show policy versions</button>
+     {#if policyError}<p data-testid="policy-error" role="alert">{policyError}</p>{/if}
++    <button type="button" data-testid="export-policy" onclick={exportPolicy}>Export policy CSV</button>
++    {#if policyExportError}<p data-testid="export-policy-error" role="alert">{policyExportError}</p>{/if}
+     {#if policyShown}
+       <ul>
+         {#each policyShown as v (v.version)}
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index c1133a8f..68267cdd 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -733,9 +733,10 @@ public final class SettingsController {
+ 
+     /**
+      * A policy version as shown: its number, its from-date (null: it counts always), the setting saved
+-     * with it and its value, and the number of the sheet's claims whose policy version it is.
++     * with it and its value, the number of the sheet's claims whose policy version it is, and the due
++     * of those of them that count in the live totals (see PersonController#countsLive), added up (two decimals).
+      */
+-    public record PolicyVersion(int version, String from, String key, String value, int claims) {
++    public record PolicyVersion(int version, String from, String key, String value, int claims, String dueTotal) {
+     }
+ 
+     /**
+@@ -776,11 +777,41 @@ public final class SettingsController {
+                     }
+                 }
+             }
++            BigDecimal[] dues = new BigDecimal[rows.size() + 1];
++            java.util.Arrays.fill(dues, BigDecimal.ZERO.setScale(2));
++            LocalDate today = SheetController.today(c, sheet);
++            Dated floor = floor(c, sheet);
++            StatementController.Late late = StatementController.late(c, sheet);
++            Map<String, List<StatementController.Rate>> rates = StatementController.ratesByGrade(c, sheet);
++            Map<Long, List<PersonController.GradeFrom>> grades = PersonController.gradesByPerson(c, sheet);
++            Map<Long, List<PersonController.Hold>> holds = PersonController.holdsByPerson(c, sheet);
++            java.util.Set<Long> retired = PersonController.retiredOn(c, sheet, today);
++            for (Map.Entry<Long, List<ClaimController.Claim>> e : ClaimController.claimsByPerson(c, sheet).entrySet()) {
++                long person = e.getKey();
++                for (ClaimController.Claim claim : e.getValue()) {
++                    if (!PersonController.countsLive(claim, holds.getOrDefault(person, List.of()), retired.contains(person))) {
++                        continue;
++                    }
++                    BigDecimal figure = StatementController.due(claim, rates, grades.getOrDefault(person, List.of()), floor, late);
++                    if (figure == null) {
++                        continue;
++                    }
++                    LocalDate date = LocalDate.parse(claim.date());
++                    int n = 0;
++                    for (Object[] r : rows) {
++                        LocalDate from = (LocalDate) r[1];
++                        if (from == null || !from.isAfter(date)) {
++                            n++;
++                        }
++                    }
++                    dues[n] = dues[n].add(figure);
++                }
++            }
+             List<PolicyVersion> out = new ArrayList<>();
+             for (int i = 0; i < rows.size(); i++) {
+                 Object[] r = rows.get(i);
+                 out.add(new PolicyVersion((Integer) r[0], r[1] == null ? null : r[1].toString(), (String) r[2],
+-                        r[3] == null ? "" : (String) r[3], counts[i + 1]));
++                        r[3] == null ? "" : (String) r[3], counts[i + 1], dues[i + 1].setScale(2).toPlainString()));
+             }
+             ctx.json(out);
+         }
