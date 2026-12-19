@@ -28,7 +28,9 @@ public final class AuditController {
     /**
      * GET /api/sheets/{id}/audit?name= — the sheet's audit lines, newest first. With a name, only
      * the lines carrying name=&lt;name&gt; or person=&lt;name&gt;, compared as names are compared
-     * (case and surrounding spaces ignored). When a person of that name on this sheet was brought here
+     * (case and surrounding spaces ignored), followed by the lines about the name of each of the
+     * sheet's descendants (the sheets that have it as a parent, their children and so on), sheet by
+     * sheet in order of id, each newest first. When a person of that name on this sheet was brought here
      * by a transfer, this sheet's lines are followed by the lines about them from the sheet they came
      * from (up to the line of that transfer), newest first, as that sheet's lines are held.
      */
@@ -40,6 +42,9 @@ public final class AuditController {
         List<String> all = Audit.lines();
         List<String> out = linesOf(all, sheet, name, null);
         if (!name.isEmpty()) {
+            for (String descendant : descendants(sheet)) {
+                out.addAll(linesOf(all, descendant, name, null));
+            }
             for (String[] origin : origins(sheet, name)) {
                 String transferred = "PERSON_TRANSFERRED sheet=" + origin[1] + " ";
                 String toHere = " to=" + sheet;
@@ -90,6 +95,29 @@ public final class AuditController {
             }
         }
         return out;
+    }
+
+    /** Every sheet below the sheet in the tree of parents, in order of id; never the sheet itself. */
+    private static List<String> descendants(String sheet) throws SQLException {
+        java.util.Map<String, List<String>> children = new java.util.HashMap<>();
+        try (Connection c = Database.dataSource().getConnection();
+                PreparedStatement ps = c.prepareStatement(
+                        "SELECT id, parent_id FROM sheet WHERE parent_id IS NOT NULL");
+                ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                children.computeIfAbsent(rs.getString(2), k -> new ArrayList<>()).add(rs.getString(1));
+            }
+        }
+        java.util.Set<String> seen = new java.util.TreeSet<>();
+        java.util.Deque<String> todo = new java.util.ArrayDeque<>(List.of(sheet));
+        while (!todo.isEmpty()) {
+            for (String child : children.getOrDefault(todo.pop(), List.of())) {
+                if (!child.equals(sheet) && seen.add(child)) {
+                    todo.push(child);
+                }
+            }
+        }
+        return new ArrayList<>(seen);
     }
 
     private static boolean about(String line, String name) {
