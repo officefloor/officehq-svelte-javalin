@@ -9,7 +9,7 @@
   import type { Rates } from '../api/rates';
   import { DATE } from '../api/rates';
   import { fiscal, fiscalYear } from '../state/fiscal.svelte';
-  import { addPeriod, generatePeriods, generateFiscalYear, generateQuarters, rolloverYear, importOpenings, closePeriod, softClosePeriod, reopenPeriod, lockPeriod, periodDueCents, type Period } from '../api/periods';
+  import { addPeriod, generatePeriods, generateFiscalYear, generateQuarters, rolloverYear, undoRollover, importOpenings, closePeriod, softClosePeriod, reopenPeriod, lockPeriod, periodDueCents, type Period } from '../api/periods';
 
   // What a claim's late charge is worked out from.
   let lateTerms = $derived({ today: session.today, pct: late.pct, policyDate: late.policyDate, rounding: late.rounding });
@@ -231,6 +231,24 @@
     }
   }
 
+  async function undoRolloverNow(): Promise<void> {
+    if (rolling) return;
+    rollError = '';
+    rolled = null;
+    rolling = true;
+    try {
+      onchange(await undoRollover(session.sheet));
+    } catch (err) {
+      rollError = err instanceof HttpError && err.status === 403
+        ? 'Only the steward who rolled the year over may undo it.'
+        : err instanceof HttpError && err.status === 409
+          ? 'The last rollover cannot be undone: it is already undone, was made on an earlier day, or a claim belongs to a period it made.'
+          : 'Could not undo the rollover.';
+    } finally {
+      rolling = false;
+    }
+  }
+
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (saving) return; // a second submit before the first has answered stores nothing more
@@ -346,6 +364,7 @@
       <input data-testid="rollover-year" inputmode="numeric" placeholder="YYYY" bind:value={rollYear} />
     </label>
     <button type="submit" data-testid="rollover" disabled={rolling}>Roll the year over</button>
+    <button type="button" data-testid="rollover-undo" disabled={rolling} onclick={undoRolloverNow}>Undo the last rollover</button>
     {#if rolled !== null}<span>made <span data-testid="rollover-made">{rolled}</span> periods</span>{/if}
     {#if rollError}<p data-testid="rollover-error" role="alert">{rollError}</p>{/if}
   </form>

@@ -81,6 +81,14 @@ export function rolloverYear(sheet: string, year: string): Promise<{ made: numbe
   return postJson<{ made: number; periods: Period[] }>(`${base(sheet)}/rollover`, { year });
 }
 
+/** Undo the sheet's last rollover: removes the periods it generated and takes back the opening
+ *  balances it set. Answers every period as it now is. Refused (403) for anyone but the steward who
+ *  made it, and (409) on a later sheet-today, when already undone or none was made, or when a claim
+ *  belongs to a period it generated. */
+export function undoRollover(sheet: string): Promise<Period[]> {
+  return postJson<Period[]>(`${base(sheet)}/rollover/undo`, {});
+}
+
 /** Generate the four calendar quarters of a year as periods named <yyyy>-Q1 to <yyyy>-Q4, each as an
  *  add would make it; a quarter whose name is in use or whose days overlap a period is left out.
  *  Answers how many were made and every period as it now is. Refused (400) when the year is not yyyy. */
