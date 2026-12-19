@@ -1,0 +1,180 @@
+diff --git a/src/main/frontend/src/api/claims.ts b/src/main/frontend/src/api/claims.ts
+index c2de4572..c8f083f9 100644
+--- a/src/main/frontend/src/api/claims.ts
++++ b/src/main/frontend/src/api/claims.ts
+@@ -342,6 +342,17 @@ export function bulkReassign(sheet: string, claimIds: number[], personId: number
+   return postJson<BulkReassigned>(`${sheetBase(sheet)}/bulk-reassign`, { claimIds, personId });
+ }
+ 
++/** How a bulk void went: how many of the selected claims were voided and how many refused. */
++export interface BulkVoided {
++  voided: number;
++  refused: number;
++}
++
++/** Voids the selected claims in list order, each by the rules of voiding one claim, with the reason given. */
++export function bulkVoid(sheet: string, claimIds: number[], reason: string): Promise<BulkVoided> {
++  return postJson<BulkVoided>(`${sheetBase(sheet)}/bulk-void`, { claimIds, reason });
++}
++
+ /** How a bulk re-date went: how many of the selected claims were re-dated and how many refused. */
+ export interface BulkRedated {
+   redated: number;
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 13e442e8..8b789857 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -5,8 +5,9 @@
+   import { session } from '../state/session.svelte';
+   import { HttpError } from '../api/http';
+   import { GRADES, addAlias, bulkGrade, bulkRetire, gradeOn, isActive, addPatron, addPerson, importPeople, cancelStatement, flagPerson, flagShown, holdCovers, holdPerson, liveClaims, claimedClaims, listPeople, mergePerson, movePerson, personTags, transferPerson, undoTransfer, patronShares, shareOf, quickAdd, retirePerson, unretirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
+-  import { AMOUNT, reviewLate, bulkOpen, bulkReassign, bulkRedate, bulkSettle, cents, listTags, pasteClaims, claimedCents, money, statusCounts, tagList, type BulkOpened, type BulkReassigned, type BulkRedated, type BulkSettled, type Claim } from '../api/claims';
++  import { AMOUNT, reviewLate, bulkOpen, bulkReassign, bulkRedate, bulkSettle, bulkVoid, cents, listTags, pasteClaims, claimedCents, money, statusCounts, tagList, type BulkOpened, type BulkReassigned, type BulkRedated, type BulkSettled, type BulkVoided, type Claim } from '../api/claims';
+   import { selection } from '../state/selection.svelte';
++  import { voidReasons } from '../state/voidReasons.svelte';
+   import { agedCents, claimDueCents, DATE, dueText, listRates, overdueCents, personDueCents, settledOpenCents, type Rates as GradeRates } from '../api/rates';
+   import Claims from './Claims.svelte';
+   import Plans from './Plans.svelte';
+@@ -808,6 +809,28 @@
+     }
+   }
+ 
++  /** The reason the selected claims are voided with (blank for none); how the last bulk void went. */
++  let voidReason = $state('');
++  let voidResult = $state<BulkVoided | null>(null);
++  let voidError = $state('');
++
++  async function voidSelected(): Promise<void> {
++    if (bulkRunning) return;
++    voidResult = null;
++    voidError = '';
++    bulkRunning = true;
++    try {
++      const result = await bulkVoid(sheet, selection.ids, voidReason);
++      selection.ids = [];
++      await load();
++      voidResult = result;
++    } catch {
++      voidError = 'Could not void the selected claims.';
++    } finally {
++      bulkRunning = false;
++    }
++  }
++
+   /** The people selected (by their checkboxes) for a bulk grade, by id. */
+   let selectedPeople = $state<number[]>([]);
+   let bulkGradeValue = $state<Grade>('A');
+@@ -1090,6 +1113,23 @@
+         refused <span data-testid="bulk-redate-refused">{redateResult.refused}</span></p>
+     {/if}
+     {#if redateError}<p data-testid="bulk-redate-error" role="alert">{redateError}</p>{/if}
++    {#if voidReasons.list.length > 0}
++      <label>
++        Void reason
++        <select data-testid="bulk-void-reason" bind:value={voidReason} onchange={() => (voidError = '')}>
++          <option value="">(choose)</option>
++          {#each voidReasons.list as r (r)}<option value={r}>{r}</option>{/each}
++        </select>
++      </label>
++    {/if}
++    <button type="button" data-testid="bulk-void" disabled={bulkRunning} onclick={voidSelected}>
++      Void selected ({selection.ids.length})
++    </button>
++    {#if voidResult}
++      <p>Voided <span data-testid="bulk-voided">{voidResult.voided}</span>,
++        refused <span data-testid="bulk-void-refused">{voidResult.refused}</span></p>
++    {/if}
++    {#if voidError}<p data-testid="bulk-void-error" role="alert">{voidError}</p>{/if}
+     <div data-testid="bulk-grade-form" oninput={() => (bulkGradeError = '')}>
+       <label>
+         Grade selected people
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 5b6b220d..edb36faa 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -119,6 +119,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/bulk-settle", ClaimController::bulkSettle);
+             config.routes.post("/api/sheets/{id}/bulk-reassign", ClaimController::bulkReassign);
+             config.routes.post("/api/sheets/{id}/bulk-redate", ClaimController::bulkRedate);
++            config.routes.post("/api/sheets/{id}/bulk-void", ClaimController::bulkVoid);
+             // Bulk grade holds the rollup lock itself: each person it grades is a change of its own.
+             config.routes.post("/api/sheets/{id}/bulk-grade", PersonController::bulkGrade);
+             config.routes.post("/api/sheets/{id}/bulk-retire", PersonController::bulkRetire);
+@@ -184,7 +185,7 @@ public class Application {
+         }
+         String path = ctx.path();
+         if (path.endsWith("/load") || path.endsWith("/bulk-open") || path.endsWith("/bulk-settle")
+-                || path.endsWith("/bulk-reassign") || path.endsWith("/bulk-redate") || path.endsWith("/bulk-grade")
++                || path.endsWith("/bulk-reassign") || path.endsWith("/bulk-redate") || path.endsWith("/bulk-void") || path.endsWith("/bulk-grade")
+                 || path.endsWith("/bulk-retire") || path.endsWith("/plans/generate")) {
+             return;
+         }
+@@ -206,7 +207,7 @@ public class Application {
+         }
+         String path = ctx.path();
+         if (path.endsWith("/load") || path.endsWith("/bulk-open") || path.endsWith("/bulk-settle")
+-                || path.endsWith("/bulk-reassign") || path.endsWith("/bulk-redate")) {
++                || path.endsWith("/bulk-reassign") || path.endsWith("/bulk-redate") || path.endsWith("/bulk-void")) {
+             return;
+         }
+         String sheet = SheetController.sheetId(ctx);
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index f9966cd1..4f31aeb2 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -1733,6 +1733,28 @@ public final class ClaimController {
+         ctx.json(new BulkOpened(counts[0], counts[1]));
+     }
+ 
++    /** The request body of a bulk void: the selected claims and the reason (from the sheet's list). */
++    public record BulkVoidBody(List<Long> claimIds, String reason) {
++    }
++
++    /** How a bulk void went: how many claims were voided and how many refused. */
++    public record BulkVoided(int voided, int refused) {
++    }
++
++    /**
++     * POST /api/sheets/{id}/bulk-void — voids each selected claim, in list order, by exactly the rules
++     * of voiding one claim (see {@link #changeStatus}), with the one reason given; each that cannot be
++     * voided is refused and left as it is. Each claim is its own change, with its own CLAIM_VOIDED and
++     * rollup lines. Registered untracked, as {@link #bulkOpen}.
++     */
++    public static void bulkVoid(Context ctx) throws SQLException {
++        BulkVoidBody body = ctx.body().isBlank() ? null : ctx.bodyAsClass(BulkVoidBody.class);
++        List<Long> selected = body == null || body.claimIds() == null ? List.of() : body.claimIds();
++        String reason = body == null || body.reason() == null ? "" : body.reason().trim();
++        int[] counts = bulk(ctx, TRANSITIONS.get("void"), selected, reason);
++        ctx.json(new BulkVoided(counts[0], counts[1]));
++    }
++
+     /**
+      * How a bulk settle went: how many claims were settled (or made PENDING) and how many refused,
+      * and the number of the sheet's last settle batch after it (0 when there has been none).
+@@ -1810,10 +1832,15 @@ public final class ClaimController {
+      * sheet's rollup lock; answers how many went through and how many were refused.
+      */
+     private static int[] bulk(Context ctx, Transition t) throws SQLException {
+-        String user = SheetController.user(ctx);
+-        String sheet = SheetController.sheetId(ctx);
+         BulkBody body = ctx.bodyAsClass(BulkBody.class);
+         List<Long> selected = body == null || body.claimIds() == null ? List.of() : body.claimIds();
++        return bulk(ctx, t, selected, null);
++    }
++
++    /** As {@link #bulk(Context, Transition)}, with the selected claims and a void's reason given. */
++    private static int[] bulk(Context ctx, Transition t, List<Long> selected, String reason) throws SQLException {
++        String user = SheetController.user(ctx);
++        String sheet = SheetController.sheetId(ctx);
+         synchronized (Rollup.lock(sheet)) {
+             int done = 0;
+             int refused = 0;
+@@ -1828,7 +1855,7 @@ public final class ClaimController {
+                     c.setAutoCommit(false);
+                     try {
+                         Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+-                        Changed changed = transition(c, sheet, user, claimId, t, null);
++                        Changed changed = transition(c, sheet, user, claimId, t, reason);
+                         List<String> lines = new ArrayList<>();
+                         lines.addAll(changed.lines());
+                         lines.addAll(Rollup.lines(sheet, user, before, Rollup.snapshot(c, sheet)));
