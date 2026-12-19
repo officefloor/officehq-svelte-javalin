@@ -475,11 +475,11 @@ public final class StatementController {
      * A claim's late charge on a figure: for each full 30 days the claim is overdue, the late percent
      * in force on that boundary date (its due-by plus 30, 60, 90 ... days) of the figure plus the
      * charges of the boundaries before it (it compounds), each rounded to the cent by the policy date
-     * (see {@link #rounding}), added up; a boundary whose percent is 0.00 adds nothing. Zero when it is not overdue, has no figure or is a correction.
+     * (see {@link #rounding}), added up; a boundary whose percent is 0.00 adds nothing. Zero when it is waived, not overdue, has no figure or is a correction.
      */
     static BigDecimal lateCharge(ClaimController.Claim claim, BigDecimal figure, Late late) {
         BigDecimal total = BigDecimal.ZERO.setScale(2);
-        if (figure == null || claim.correction() || !overdue(claim, late)) {
+        if (figure == null || claim.correction() || claim.waived() || !overdue(claim, late)) {
             return total;
         }
         LocalDate dueBy = claim.lateFrom(); // the 30-day boundaries count from the due-by plus the grace

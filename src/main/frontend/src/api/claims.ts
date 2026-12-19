@@ -52,6 +52,8 @@ export interface Claim {
   lateEntry: boolean;
   /** YYYY-MM-DD: the last sheet-today a reminder was written for the claim; null when never reminded. */
   remindedOn: string | null;
+  /** Whether a steward waived the claim's late charge: a waived claim bears none from then on. */
+  waived: boolean;
   /** The grace days in force on its date for the grade its person has in force on its date (0 for
    *  none): it is overdue only once its due-by plus them is before the sheet's today. */
   grace: number;
@@ -177,6 +179,11 @@ export function lockedBy(body: unknown): string | null {
  *  status does not allow. */
 export function changeClaimStatus(sheet: string, id: number, action: ClaimAction, reason?: string): Promise<Claim> {
   return postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/${action}`, reason === undefined ? {} : { reason });
+}
+
+/** Waive an OPEN or PENDING claim's late charge (a steward, once per claim); the server refuses any other. */
+export function waiveClaim(sheet: string, id: number): Promise<Claim> {
+  return postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/waive`, {});
 }
 
 /** Remind an OPEN or PENDING claim (once per sheet-today); the server refuses any other. */

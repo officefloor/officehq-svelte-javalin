@@ -10,7 +10,7 @@
   import { HttpError } from '../api/http';
   import { getClaimTimeline } from '../api/audit';
   import {
-    AMOUNT, CLAIM_AMOUNT, addClaim, deferClaim, remindClaim, deferred, dueBy, overdue, reviewLate, changeClaimStatus, redateClaim, resettleClaim, splitClaim, addClaimProof, addClaimComment, addClaimLine, updateClaim, lockClaim, unlockClaim, lockedBy, refTaken, tagList, type Claim, type ClaimAction,
+    AMOUNT, CLAIM_AMOUNT, addClaim, deferClaim, remindClaim, waiveClaim, deferred, dueBy, overdue, reviewLate, changeClaimStatus, redateClaim, resettleClaim, splitClaim, addClaimProof, addClaimComment, addClaimLine, updateClaim, lockClaim, unlockClaim, lockedBy, refTaken, tagList, type Claim, type ClaimAction,
   } from '../api/claims';
   import { claimDueCents, dueText, type Rates } from '../api/rates';
   import { reassignClaim, type GradeFrom, type Person } from '../api/people';
@@ -209,6 +209,27 @@
           : e instanceof HttpError && e.status === 403
           ? 'Your role may not remind a claim on this sheet.'
           : 'Could not remind this claim.',
+      };
+    }
+  }
+
+  // The server decides whether the claim's late charge may be waived (only by a steward, only an
+  // OPEN or PENDING claim, once), as for a status change.
+  async function waive(c: Claim): Promise<void> {
+    actionError = null;
+    try {
+      const saved = await waiveClaim(session.sheet, c.id);
+      onchange(claims.map((x) => (x.id === saved.id ? saved : x)));
+    } catch (e) {
+      actionError = {
+        id: c.id,
+        message: e instanceof HttpError && e.status === 409
+          ? (c.waived
+            ? 'This claim\'s late charge is already waived.'
+            : 'Only an open or pending claim can have its late charge waived.')
+          : e instanceof HttpError && e.status === 403
+          ? 'Only a steward may waive a claim\'s late charge.'
+          : 'Could not waive this claim\'s late charge.',
       };
     }
   }
@@ -733,6 +754,8 @@
         <button type="button" data-testid="claim-defer" onclick={() => defer(c)}>Defer</button>
         <span>reminded <span data-testid="claim-reminded">{c.remindedOn ?? ''}</span></span>
         <button type="button" data-testid="claim-remind" onclick={() => remind(c)}>Remind</button>
+        <span>waived <span data-testid="claim-waived">{c.waived ? 'yes' : 'no'}</span></span>
+        <button type="button" data-testid="claim-waive" onclick={() => waive(c)}>Waive late charge</button>
         <input type="date" data-testid="claim-date-new" aria-label="New date"
           bind:value={() => redateDates[c.id] ?? '', (v) => { redateDates[c.id] = v; if (actionError?.id === c.id) actionError = null; }} />
         <button type="button" data-testid="claim-redate" onclick={() => redate(c)}>Re-date</button>

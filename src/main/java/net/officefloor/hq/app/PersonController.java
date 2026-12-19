@@ -1740,10 +1740,10 @@ public final class PersonController {
         for (long claimId : claimIds) {
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, status, settled_due, opened_by, "
-                            + "due_by, deferred_until, proofs, late_entry, reminded_on, escalated, review_on, tags, void_reason, edited_by, terms, "
+                            + "due_by, deferred_until, proofs, late_entry, reminded_on, escalated, review_on, waived, tags, void_reason, edited_by, terms, "
                             + "stated, stated_due) "
                             + "SELECT ?, ?, amount, claim_date, note, status, settled_due, opened_by, "
-                            + "due_by, deferred_until, proofs, late_entry, reminded_on, escalated, review_on, tags, void_reason, edited_by, terms, "
+                            + "due_by, deferred_until, proofs, late_entry, reminded_on, escalated, review_on, waived, tags, void_reason, edited_by, terms, "
                             + "stated, stated_due "
                             + "FROM claim WHERE id = ? AND sheet_id = ?",
                     Statement.RETURN_GENERATED_KEYS)) {
