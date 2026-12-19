@@ -88,9 +88,96 @@ public final class SheetController {
         }
     }
 
-    /** The figures of a sheet's descendants added up: people, due-total and overdue-total in cents. */
+    /**
+     * The figures of a sheet's descendants (with the sheet's own too, when asked for) taken together:
+     * people (each counted once, people whose names or aliases match as names are compared being one),
+     * due-total and overdue-total in cents (trimmed once over all of their people); with each person's
+     * due figure (n/a left out) and overdue figure, and each person's name and aliases as compared
+     * (trimmed, lower case), so the screen can take its own sheet's live figures in with them.
+     */
     public record DescendantFigures(int sheets, long peopleCount, long dueTotal, long overdueTotal,
-            java.util.Map<String, Long> treeGradeDue, java.util.Map<String, Long> treeStatusCounts) {
+            java.util.Map<String, Long> treeGradeDue, java.util.Map<String, Long> treeStatusCounts,
+            java.util.List<Long> dueFigures, java.util.List<Long> overdueFigures,
+            java.util.List<java.util.List<String>> personKeys) {
+    }
+
+    /** The figures of each person of a sheet, gathered for the tree. */
+    private static final class TreePeople {
+        final java.util.List<Long> due = new java.util.ArrayList<>();
+        final java.util.List<Long> overdue = new java.util.ArrayList<>();
+        final java.util.List<java.util.List<String>> keys = new java.util.ArrayList<>();
+
+        void add(Connection c, String sheet, Rollup.Snapshot figures) throws SQLException {
+            java.util.Map<Long, java.util.List<String>> aliases = PersonController.aliasesByPerson(c, sheet);
+            for (java.util.Map.Entry<Long, Rollup.Figures> e : figures.people().entrySet()) {
+                Rollup.Figures f = e.getValue();
+                if (!"n/a".equals(f.dueTotal())) {
+                    due.add(new java.math.BigDecimal(f.dueTotal()).movePointRight(2).longValueExact());
+                }
+                overdue.add(new java.math.BigDecimal(f.overdueTotal()).movePointRight(2).longValueExact());
+                java.util.List<String> k = new java.util.ArrayList<>();
+                k.add(nameKey(f.name()));
+                for (String a : aliases.getOrDefault(e.getKey(), java.util.List.of())) {
+                    k.add(nameKey(a));
+                }
+                keys.add(k);
+            }
+        }
+
+        void add(Connection c, String sheet, LocalDate asOf, Rollup.Snapshot figures) throws SQLException {
+            if (asOf == null) {
+                add(c, sheet, figures);
+                return;
+            }
+            try (History.AsOf then = History.asOf(sheet, asOf)) {
+                add(then.connection(), sheet, figures);
+            }
+        }
+    }
+
+    /** A name or alias as names are compared: trimmed, ignoring case. */
+    private static String nameKey(String name) {
+        return name == null ? "" : name.trim().toLowerCase(java.util.Locale.ROOT);
+    }
+
+    /** How many distinct people there are, people sharing any name or alias (directly or through others) being one. */
+    static long distinctPeople(java.util.List<java.util.List<String>> keys) {
+        int n = keys.size();
+        int[] parent = new int[n];
+        for (int i = 0; i < n; i++) {
+            parent[i] = i;
+        }
+        java.util.Map<String, Integer> firstWith = new java.util.HashMap<>();
+        for (int i = 0; i < n; i++) {
+            for (String k : keys.get(i)) {
+                if (k.isEmpty()) {
+                    continue;
+                }
+                Integer j = firstWith.putIfAbsent(k, i);
+                if (j != null) {
+                    int a = root(parent, i);
+                    int b = root(parent, j);
+                    if (a != b) {
+                        parent[a] = b;
+                    }
+                }
+            }
+        }
+        long count = 0;
+        for (int i = 0; i < n; i++) {
+            if (root(parent, i) == i) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private static int root(int[] parent, int i) {
+        while (parent[i] != i) {
+            parent[i] = parent[parent[i]];
+            i = parent[i];
+        }
+        return i;
     }
 
     private static final java.util.List<String> TREE_GRADES = java.util.List.of("A", "B", "C");
@@ -163,9 +250,7 @@ public final class SheetController {
         java.util.ArrayDeque<String> queue = new java.util.ArrayDeque<>();
         queue.add(id);
         int sheets = 0;
-        long people = 0;
-        long due = 0;
-        long overdue = 0;
+        TreePeople tree = new TreePeople();
         java.util.Map<String, Long> gradeDue = new java.util.LinkedHashMap<>();
         TREE_GRADES.forEach(g -> gradeDue.put(g, 0L));
         java.util.Map<String, Long> statusCounts = new java.util.LinkedHashMap<>();
@@ -175,10 +260,7 @@ public final class SheetController {
             Rollup.Snapshot own = figures(c, id, asOf);
             breakdown(c, id, asOf, own, gradeDue, statusCounts);
             if ("true".equals(ctx.queryParam("self"))) {
-                Rollup.Snapshot figures = own;
-                people += figures.people().size();
-                due += new java.math.BigDecimal(figures.dueTotal()).movePointRight(2).longValueExact();
-                overdue += new java.math.BigDecimal(figures.overdueTotal()).movePointRight(2).longValueExact();
+                tree.add(c, id, asOf, own);
             }
             while (!queue.isEmpty()) {
                 String at = queue.poll();
@@ -198,14 +280,13 @@ public final class SheetController {
                     queue.add(child);
                     Rollup.Snapshot figures = figures(c, child, asOf);
                     breakdown(c, child, asOf, figures, gradeDue, statusCounts);
+                    tree.add(c, child, asOf, figures);
                     sheets++;
-                    people += figures.people().size();
-                    due += new java.math.BigDecimal(figures.dueTotal()).movePointRight(2).longValueExact();
-                    overdue += new java.math.BigDecimal(figures.overdueTotal()).movePointRight(2).longValueExact();
                 }
             }
         }
-        ctx.json(new DescendantFigures(sheets, people, due, overdue, gradeDue, statusCounts));
+        ctx.json(new DescendantFigures(sheets, distinctPeople(tree.keys), Rollup.trimmedSum(tree.due),
+                Rollup.trimmedSum(tree.overdue), gradeDue, statusCounts, tree.due, tree.overdue, tree.keys));
     }
 
     /** A sheet's figures as it shows them now, or as it stood at the end of an as-of date. */

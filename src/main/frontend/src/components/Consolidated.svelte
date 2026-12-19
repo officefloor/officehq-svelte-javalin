@@ -5,11 +5,12 @@
   const GRADES = ['A', 'B', 'C'] as const;
 
   let { peopleCount, dueTotal, overdueTotal, gradeDue, statusCounts }: {
-    /** People on the sheet and on all its descendants. */
+    /** People on the sheet and on all its descendants, each counted once (matching names or aliases are one). */
     peopleCount: number;
-    /** The sheet's due-total and each descendant's, as each shows it, added up, in cents. */
+    /** Every person's due figure over the tree, trimmed once (the single highest and lowest left out
+     *  when three or more have one), in cents. */
     dueTotal: number;
-    /** Likewise the overdue-totals, in cents. */
+    /** Likewise the overdue figures, in cents. */
     overdueTotal: number;
     /** Per grade, the due-totals of its (not retired) people over the tree, in cents. */
     gradeDue: Record<string, number>;

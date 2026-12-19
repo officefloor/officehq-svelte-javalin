@@ -23,7 +23,7 @@
   import ClassicSummary from './ClassicSummary.svelte';
   import Header from './Header.svelte';
   import Consolidated from './Consolidated.svelte';
-  import { getDescendants, type DescendantFigures } from '../api/sheets';
+  import { distinctPeople, getDescendants, type DescendantFigures } from '../api/sheets';
   import { listPeriods, periodOf, periodDueCents, personPeriodDueCents, personPeriodCarriedCents, classicPeriodDueCents, type Period } from '../api/periods';
   import { getMyRole, getSettings, type Role, type Settings } from '../api/settings';
   import Dashboard from './Dashboard.svelte';
@@ -47,7 +47,7 @@
   /** Every tag ever given to a claim on the sheet, as the store held them when the sheet was loaded. */
   let tagsUsed = $state<string[]>([]);
   /** The figures of the sheets below this one, added up, as the store held them when the sheet was loaded. */
-  let descendants = $state<DescendantFigures>({ sheets: 0, peopleCount: 0, dueTotal: 0, overdueTotal: 0, treeGradeDue: {}, treeStatusCounts: {} });
+  let descendants = $state<DescendantFigures>({ sheets: 0, peopleCount: 0, dueTotal: 0, overdueTotal: 0, treeGradeDue: {}, treeStatusCounts: {}, dueFigures: [], overdueFigures: [], personKeys: [] });
   // What a claim's late charge is worked out from.
   let lateTerms = $derived({ today: session.today, pct: late.pct, policyDate: late.policyDate, rounding: late.rounding });
   let claimedTotal = $derived(people.reduce((sum, p) => sum + claimedCents(claimedClaims(p, session.today)), 0));
@@ -120,6 +120,17 @@
 
   // The sheet's due-total skips anyone whose grade has no rate, and is trimmed.
   let dueTotal = $derived(trimmedSum(people.map(personDue).filter((d): d is number => d !== null)));
+
+  // The consolidated figures (screen not as of a date): the sheet's own people, as shown now, with
+  // every descendant's; the due- and overdue-totals trimmed once over all of them, and people sharing
+  // a name or alias (as names are compared) counted once.
+  let consolidated = $derived.by(() => {
+    const key = (n: string) => n.trim().toLowerCase();
+    const due = [...people.map(personDue).filter((d): d is number => d !== null), ...(descendants.dueFigures ?? [])];
+    const overdue = [...people.map((p) => personOverdue(p).total), ...(descendants.overdueFigures ?? [])];
+    const keys = [...people.map((p) => [key(p.name), ...p.aliases.map(key)]), ...(descendants.personKeys ?? [])];
+    return { peopleCount: distinctPeople(keys), dueTotal: trimmedSum(due), overdueTotal: trimmedSum(overdue) };
+  });
 
   // The classic due-total: everyone's due-total added up, with no trimming (n/a counts as none).
   let classicDueTotal = $derived(people.reduce((sum, p) => sum + (personDue(p) ?? 0), 0));
@@ -1088,8 +1099,8 @@
   <Consolidated peopleCount={descendants.peopleCount} dueTotal={descendants.dueTotal} overdueTotal={descendants.overdueTotal}
     gradeDue={descendants.treeGradeDue} statusCounts={descendants.treeStatusCounts} />
 {:else}
-  <Consolidated peopleCount={people.length + descendants.peopleCount} dueTotal={dueTotal + descendants.dueTotal}
-    overdueTotal={overdueAll.total + descendants.overdueTotal}
+  <Consolidated peopleCount={consolidated.peopleCount} dueTotal={consolidated.dueTotal}
+    overdueTotal={consolidated.overdueTotal}
     gradeDue={descendants.treeGradeDue} statusCounts={descendants.treeStatusCounts} />
 {/if}
 <Rates {rates} {people} late={lateTerms} onchange={(r) => (rates = r)} />

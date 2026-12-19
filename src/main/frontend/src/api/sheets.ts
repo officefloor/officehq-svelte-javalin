@@ -49,11 +49,40 @@ export interface DescendantFigures {
   treeGradeDue: Record<string, number>;
   /** Per status, the count of claims in it over the whole tree, the sheet itself included. */
   treeStatusCounts: Record<string, number>;
+  /** Each included person's due figure in cents (n/a left out). */
+  dueFigures: number[];
+  /** Each included person's overdue figure in cents. */
+  overdueFigures: number[];
+  /** Each included person's name and aliases, as names are compared (trimmed, lower case). */
+  personKeys: string[][];
 }
 
 /** Read the added-up figures of a sheet's descendants, as they stand now (while the screen shows an
  *  as-of date, each as it stood at the end of that date); with `self`, the sheet's own figures are
  *  added in too (sheets does not count it). */
+/** How many distinct people there are among those named by `keys` (each person's name and aliases,
+ *  as compared): people sharing a name or alias, directly or through others, are one. */
+export function distinctPeople(keys: string[][]): number {
+  const parent = keys.map((_, i) => i);
+  const root = (i: number): number => {
+    while (parent[i] !== i) i = parent[i] = parent[parent[i]];
+    return i;
+  };
+  const firstWith = new Map<string, number>();
+  keys.forEach((ks, i) => {
+    for (const k of ks) {
+      if (k === '') continue;
+      const j = firstWith.get(k);
+      if (j === undefined) firstWith.set(k, i);
+      else {
+        const a = root(i), b = root(j);
+        if (a !== b) parent[a] = b;
+      }
+    }
+  });
+  return keys.filter((_, i) => root(i) === i).length;
+}
+
 export function getDescendants(id: string, self = false): Promise<DescendantFigures> {
   return getJson<DescendantFigures>(`/api/sheets/${encodeURIComponent(id)}/descendants${self ? '?self=true' : ''}`);
 }
