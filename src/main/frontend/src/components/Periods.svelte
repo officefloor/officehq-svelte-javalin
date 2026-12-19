@@ -9,7 +9,7 @@
   import type { Rates } from '../api/rates';
   import { DATE } from '../api/rates';
   import { fiscal, fiscalYear } from '../state/fiscal.svelte';
-  import { addPeriod, generatePeriods, generateFiscalYear, importOpenings, closePeriod, softClosePeriod, reopenPeriod, lockPeriod, periodDueCents, type Period } from '../api/periods';
+  import { addPeriod, generatePeriods, generateFiscalYear, generateQuarters, importOpenings, closePeriod, softClosePeriod, reopenPeriod, lockPeriod, periodDueCents, type Period } from '../api/periods';
 
   // What a claim's late charge is worked out from.
   let lateTerms = $derived({ today: session.today, pct: late.pct, policyDate: late.policyDate, rounding: late.rounding });
@@ -132,6 +132,28 @@
   }
 
   let genYear = $state('');
+  let quarterYear = $state('');
+
+  async function generateQuarterly(): Promise<void> {
+    if (generating) return;
+    genError = '';
+    generated = null;
+    const year = quarterYear.trim();
+    if (!/^\d{4}$/.test(year) || Number(year) < 1) {
+      genError = 'Type the year as YYYY.';
+      return;
+    }
+    generating = true;
+    try {
+      const result = await generateQuarters(session.sheet, year);
+      onchange(result.periods);
+      generated = result.made;
+    } catch {
+      genError = 'Could not generate the quarters.';
+    } finally {
+      generating = false;
+    }
+  }
 
   let openingText = $state('');
   let openingSet = $state<number | null>(null);
@@ -277,6 +299,12 @@
         onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); generateFy(); } }} />
     </label>
     <button type="button" data-testid="period-generate-fy" disabled={generating} onclick={generateFy}>Generate fiscal year</button>
+    <label>
+      Calendar year (YYYY)
+      <input data-testid="period-generate-quarters-year" inputmode="numeric" placeholder="YYYY" bind:value={quarterYear}
+        onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); generateQuarterly(); } }} />
+    </label>
+    <button type="button" data-testid="period-generate-quarters" disabled={generating} onclick={generateQuarterly}>Generate quarters</button>
     {#if generated !== null}<span>made <span data-testid="period-generated">{generated}</span></span>{/if}
     {#if genError}<p data-testid="period-generate-error" role="alert">{genError}</p>{/if}
   </form>

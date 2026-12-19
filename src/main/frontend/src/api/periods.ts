@@ -72,6 +72,13 @@ export function generateFiscalYear(sheet: string, year: string): Promise<{ made:
   return postJson<{ made: number; periods: Period[] }>(`${base(sheet)}/generate-fy`, { year });
 }
 
+/** Generate the four calendar quarters of a year as periods named <yyyy>-Q1 to <yyyy>-Q4, each as an
+ *  add would make it; a quarter whose name is in use or whose days overlap a period is left out.
+ *  Answers how many were made and every period as it now is. Refused (400) when the year is not yyyy. */
+export function generateQuarters(sheet: string, year: string): Promise<{ made: number; periods: Period[] }> {
+  return postJson<{ made: number; periods: Period[] }>(`${base(sheet)}/generate-quarters`, { year });
+}
+
 /** Paste opening balances as lines of name,period,amount; answers how many lines went through and
  *  every period as it now is. Refused (400) as a whole when any line fails. */
 export function importOpenings(sheet: string, text: string): Promise<{ set: number; periods: Period[] }> {
