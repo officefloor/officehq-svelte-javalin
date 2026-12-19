@@ -133,7 +133,9 @@ public final class GradeController {
      * POST /api/sheets/{id}/grades/merge — a steward merges a grade into another: every person whose
      * grade in force on the sheet's today is the merged grade is given the other from the sheet's today,
      * in list order, exactly as the person form would (their version moves on; a PERSON_EDITED line
-     * followed by their rollup lines). Refused when the grades are the same, either is not a grade, the
+     * followed by their rollup lines). The merge is retroactive: then every grade record of theirs on the
+     * merged grade becomes the other grade, whatever its from-date, followed by their rollup lines for that
+     * step. Frozen figures and figures bound by a statement are unchanged. Refused when the grades are the same, either is not a grade, the
      * grade merged into is retired, or the user is not a steward. Holds the sheet's rollup lock while
      * it runs.
      */
@@ -185,7 +187,18 @@ public final class GradeController {
                         PersonController.Person saved = PersonController.person(c, sheet, personId);
                         lines.add("PERSON_EDITED sheet=" + sheet + " by=" + user + " name=" + saved.name()
                                 + " grade=" + saved.grade());
-                        lines.addAll(Rollup.lines(sheet, user, before, Rollup.snapshot(c, sheet)));
+                        Rollup.Snapshot moved = Rollup.snapshot(c, sheet);
+                        lines.addAll(Rollup.lines(sheet, user, before, moved));
+                        // retroactive: every grade record of theirs on the merged grade becomes the other
+                        try (PreparedStatement ps = c.prepareStatement(
+                                "UPDATE person_grade SET grade = ? WHERE sheet_id = ? AND person_id = ? AND grade = ?")) {
+                            ps.setString(1, into);
+                            ps.setString(2, sheet);
+                            ps.setLong(3, personId);
+                            ps.setString(4, from);
+                            ps.executeUpdate();
+                        }
+                        lines.addAll(Rollup.lines(sheet, user, moved, Rollup.snapshot(c, sheet)));
                         merged++;
                     }
                     c.commit();

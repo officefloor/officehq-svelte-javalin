@@ -132,7 +132,8 @@ public class Application {
             config.routes.get("/api/sheets/{id}/grades", GradeController::list);
             config.routes.post("/api/sheets/{id}/grades", GradeController::add);
             config.routes.post("/api/sheets/{id}/grades/retire", GradeController::retire);
-            config.routes.post("/api/sheets/{id}/grades/merge", Rollup.tracked(GradeController::merge));
+            // A grade merge holds the rollup lock itself: each person it moves is written step by step.
+            config.routes.post("/api/sheets/{id}/grades/merge", GradeController::merge);
             config.routes.get("/api/sheets/{id}/rates", RateController::list);
             config.routes.post("/api/sheets/{id}/rates", Rollup.tracked(RateController::set));
             config.routes.post("/api/sheets/{id}/import-rates", RateController::importRates);

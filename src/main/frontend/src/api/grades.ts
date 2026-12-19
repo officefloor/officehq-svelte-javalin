@@ -28,7 +28,8 @@ export function retireGrade(sheet: string, grade: Grade): Promise<GradeState[]> 
 }
 
 /** Merge a grade into another (a steward only): everyone whose grade in force today is the merged
- *  grade is given the other from the sheet's today. Answers how many people were moved. */
+ *  grade is given the other from the sheet's today, and every grade record of theirs on the merged
+ *  grade becomes the other (retroactive). Answers how many people were moved. */
 export function mergeGrade(sheet: string, from: Grade, into: Grade): Promise<{ merged: number }> {
   return postJson<{ merged: number }>(`${base(sheet)}/merge`, { from, into });
 }
