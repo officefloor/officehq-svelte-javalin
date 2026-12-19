@@ -38,7 +38,8 @@ public final class PersonController {
             long statementCount, String statedTotal, String statementDate, String retiredFrom, boolean held,
             List<Long> patrons, List<GradeFrom> grades, List<Hold> holds, List<String> watchers, Integer terms,
             String contact, List<String> aliases, boolean clashing, String origin, List<Retirement> retirements,
-            String tags, List<String> snapshots, List<StatementController.Line> statementLines) {
+            String tags, List<String> snapshots, List<StatementController.Line> statementLines, String flagReason,
+            String flagUntil) {
 
         /**
          * The person with their grade history; their grade is the one in force on {@code today}. Clashing:
@@ -47,10 +48,11 @@ public final class PersonController {
         Person(long id, String name, List<GradeFrom> grades, LocalDate today, long version,
                 List<ClaimController.Claim> claims, StatementController.Summary s, String retiredFrom, List<Hold> holds,
                 List<Long> patrons, List<String> watchers, Integer terms, String contact, List<String> aliases,
-                boolean clashing, String origin, List<Retirement> retirements, String tags, List<String> snapshots) {
+                boolean clashing, String origin, List<Retirement> retirements, String tags, List<String> snapshots,
+                String flagReason, String flagUntil) {
             this(id, name, gradeOn(grades, today), version, claims, s.count(), s.statedTotal(), s.date(), retiredFrom,
                     !holds.isEmpty(), patrons, grades, holds, watchers, terms, contact, aliases, clashing, origin,
-                    retirements, tags, snapshots, s.lines());
+                    retirements, tags, snapshots, s.lines(), flagReason, flagUntil);
         }
     }
 
@@ -125,7 +127,7 @@ public final class PersonController {
             Audit.record(addedLine(sheet, user, body));
             ctx.status(201).json(new Person(id, body.name(), List.of(new GradeFrom(body.grade(), null)), today,
                     1, List.of(), StatementController.Summary.NONE, null, List.of(), List.of(), List.of(),
-                    termsOf(body), contact, List.of(), false, null, List.of(), body.tags(), List.of()));
+                    termsOf(body), contact, List.of(), false, null, List.of(), body.tags(), List.of(), null, null));
         }
     }
 
@@ -837,6 +839,68 @@ public final class PersonController {
         }
     }
 
+    /** The request body of a flag: the reason, and the date it is in force until (blank: the sheet's today). */
+    public record FlagBody(String reason, String until) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/{personId}/flag — a steward flags a person with a reason until a
+     * date (inclusive; blank for the sheet's today), replacing any flag they had. While the sheet's
+     * today is on or before that date, only a steward may open a claim of the person (see
+     * {@link ClaimController}); after it the flag has no effect. Refused, writing nothing: by anyone
+     * but a steward (403); a blank reason or a date that is not one (400).
+     */
+    public static void flag(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = SheetController.sheetId(ctx);
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        FlagBody body = ctx.body().isBlank() ? null : ctx.bodyAsClass(FlagBody.class);
+        String reason = body == null || body.reason() == null ? "" : body.reason().trim().replaceAll("\\s+", " ");
+        String rawUntil = body == null || body.until() == null ? "" : body.until().trim();
+        try (Connection c = Database.dataSource().getConnection()) {
+            if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+                throw new io.javalin.http.ForbiddenResponse("only a steward can flag a person");
+            }
+            if (reason.isEmpty()) {
+                throw new BadRequestResponse("a flag must give a reason");
+            }
+            LocalDate until;
+            try {
+                until = rawUntil.isEmpty() ? SheetController.today(c, sheet) : LocalDate.parse(rawUntil);
+            } catch (DateTimeParseException e) {
+                throw new BadRequestResponse("the until date must be a date (YYYY-MM-DD)");
+            }
+            Person current = person(c, sheet, personId);
+            if (current == null) {
+                throw new NotFoundResponse("no such person");
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE person SET flag_reason = ?, flag_until = ? WHERE id = ? AND sheet_id = ?")) {
+                ps.setString(1, reason);
+                ps.setDate(2, Date.valueOf(until));
+                ps.setLong(3, personId);
+                ps.setString(4, sheet);
+                ps.executeUpdate();
+            }
+            Audit.record("PERSON_FLAGGED sheet=" + sheet + " by=" + user + " name=" + current.name()
+                    + " reason=" + reason + " until=" + until);
+            ctx.json(person(c, sheet, personId));
+        }
+    }
+
+    /** Whether the person is flagged on the sheet's today (today on or before the flag's until date). */
+    static boolean flaggedNow(Connection c, String sheet, long personId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT flag_until FROM person WHERE id = ? AND sheet_id = ? AND flag_reason IS NOT NULL")) {
+            ps.setLong(1, personId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getDate(1) != null
+                        && !SheetController.today(c, sheet).isAfter(rs.getDate(1).toLocalDate());
+            }
+        }
+    }
+
     /** The request body of a watch: true to start watching, false to stop. */
     public record WatchBody(Boolean on) {
     }
@@ -1119,7 +1183,7 @@ public final class PersonController {
     /** The person as stored now, or null when there is no such person on the sheet. */
     static Person person(Connection c, String sheet, long personId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT name, grade, version, retired_from, terms, contact, origin_sheet, tags FROM person WHERE id = ? AND sheet_id = ?")) {
+                "SELECT name, grade, version, retired_from, terms, contact, origin_sheet, tags, flag_reason, flag_until FROM person WHERE id = ? AND sheet_id = ?")) {
             ps.setLong(1, personId);
             ps.setString(2, sheet);
             try (ResultSet rs = ps.executeQuery()) {
@@ -1140,7 +1204,8 @@ public final class PersonController {
                         rs.getString(6),
                         aliases, clashes(treeKeys(c, sheet, null), rs.getString(1), aliases), rs.getString(7),
                         retirementsByPerson(c, sheet).getOrDefault(personId, List.of()), rs.getString(8),
-                        snapshotsByPerson(c, sheet).getOrDefault(personId, List.of()));
+                        snapshotsByPerson(c, sheet).getOrDefault(personId, List.of()),
+                        rs.getString(9), dateText(rs.getDate(10)));
             }
         }
     }
@@ -2282,7 +2347,7 @@ public final class PersonController {
         Map<Long, List<String>> snapshots = snapshotsByPerson(c, sheet);
         Map<Long, NavigableMap<LocalDate, Integer>> datedTerms = datedTermsByPerson(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, grade, version, retired_from, terms, contact, origin_sheet, tags FROM person WHERE sheet_id = ? ORDER BY list_order, id")) {
+                "SELECT id, name, grade, version, retired_from, terms, contact, origin_sheet, tags, flag_reason, flag_until FROM person WHERE sheet_id = ? ORDER BY list_order, id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -2296,7 +2361,7 @@ public final class PersonController {
                             aliases.getOrDefault(id, List.of()),
                             clashes(tree, rs.getString(2), aliases.getOrDefault(id, List.of())), rs.getString(8),
                             retirements.getOrDefault(id, List.of()), rs.getString(9),
-                            snapshots.getOrDefault(id, List.of())));
+                            snapshots.getOrDefault(id, List.of()), rs.getString(10), dateText(rs.getDate(11))));
                 }
             }
         }

@@ -786,7 +786,14 @@ public final class ClaimController {
             throw new ForbiddenResponse("only a steward can review a claim");
         }
         switch (t.event()) {
-            case "CLAIM_OPENED" -> SettingsController.requireAllowed(c, sheet, user, "open");
+            case "CLAIM_OPENED" -> {
+                SettingsController.requireAllowed(c, sheet, user, "open");
+                // While the person is flagged, only a steward may open their claims.
+                if (PersonController.flaggedNow(c, sheet, requireClaim(c, sheet, claimId).personId())
+                        && !SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+                    throw new ForbiddenResponse("only a steward can open a claim of a flagged person");
+                }
+            }
             case "CLAIM_SETTLED" -> SettingsController.requireAllowed(c, sheet, user, "settle");
             case "CLAIM_VOIDED" -> SettingsController.requireAllowed(c, sheet, user, "void");
             default -> {

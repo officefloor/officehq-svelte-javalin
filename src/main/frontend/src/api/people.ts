@@ -83,6 +83,15 @@ export interface Person {
   tags: string | null;
   /** One line per SNAPSHOT written for the person, oldest first: the day being left, then the due-total. */
   snapshots: string[];
+  /** A steward's flag on the person: its reason, or null when never flagged. */
+  flagReason: string | null;
+  /** The last day (YYYY-MM-DD) the flag is in force, or null when never flagged. */
+  flagUntil: string | null;
+}
+
+/** The person's flag reason while it is in force on a day (on or before its until date); '' otherwise. */
+export function flagShown(p: Person, today: string): string {
+  return p.flagReason !== null && p.flagUntil !== null && today <= p.flagUntil ? p.flagReason : '';
 }
 
 /** A person's tags, sorted; empty when they have none. */
@@ -240,6 +249,12 @@ export function transferPerson(sheet: string, id: number, to: string): Promise<P
  *  later day, and as a transfer back would be refused. */
 export function undoTransfer(sheet: string, id: number): Promise<Person[]> {
   return postJson<Person[]>(`${base(sheet)}/${id}/transfer-undo`, {});
+}
+
+/** A steward flags the person with a reason until a date (blank for the sheet's today); answers the
+ *  person as it now is. Refused (403) for anyone but a steward, (400) for a blank reason. */
+export function flagPerson(sheet: string, id: number, reason: string, until: string): Promise<Person> {
+  return postJson<Person>(`${base(sheet)}/${id}/flag`, { reason, until });
 }
 
 /** Start (true) or stop (false) watching a person as the signed-in user. */

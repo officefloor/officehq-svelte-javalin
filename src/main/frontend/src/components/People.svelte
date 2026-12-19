@@ -4,7 +4,7 @@
   import { downloadCsv } from '../lib/csv';
   import { session } from '../state/session.svelte';
   import { HttpError } from '../api/http';
-  import { GRADES, addAlias, bulkGrade, bulkRetire, gradeOn, isActive, addPatron, addPerson, importPeople, cancelStatement, holdCovers, holdPerson, liveClaims, listPeople, mergePerson, movePerson, personTags, transferPerson, undoTransfer, patronShares, shareOf, quickAdd, retirePerson, unretirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
+  import { GRADES, addAlias, bulkGrade, bulkRetire, gradeOn, isActive, addPatron, addPerson, importPeople, cancelStatement, flagPerson, flagShown, holdCovers, holdPerson, liveClaims, listPeople, mergePerson, movePerson, personTags, transferPerson, undoTransfer, patronShares, shareOf, quickAdd, retirePerson, unretirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
   import { AMOUNT, reviewLate, bulkOpen, bulkReassign, bulkRedate, bulkSettle, cents, listTags, pasteClaims, claimedCents, money, statusCounts, tagList, type BulkOpened, type BulkReassigned, type BulkRedated, type BulkSettled, type Claim } from '../api/claims';
   import { selection } from '../state/selection.svelte';
   import { agedCents, claimDueCents, DATE, dueText, listRates, overdueCents, personDueCents, settledOpenCents, type Rates as GradeRates } from '../api/rates';
@@ -403,6 +403,29 @@
       holdTos[p.id] = '';
     } catch {
       rowError = { id: p.id, message: 'Could not put this person on hold.' };
+    }
+  }
+
+  /** The flag reason and until date typed on each person's row (blank until: the sheet's today). */
+  let flagReasons = $state<Record<number, string>>({});
+  let flagUntils = $state<Record<number, string>>({});
+
+  async function flag(p: Person): Promise<void> {
+    rowError = null;
+    patronError = null;
+    const reason = (flagReasons[p.id] ?? '').trim();
+    if (reason === '') {
+      rowError = { id: p.id, message: 'Type a reason for the flag.' };
+      return;
+    }
+    try {
+      const saved = await flagPerson(sheet, p.id, reason, (flagUntils[p.id] ?? '').trim());
+      people = people.map((x) => (x.id === saved.id ? saved : x));
+      flagReasons[p.id] = '';
+      flagUntils[p.id] = '';
+    } catch (e) {
+      rowError = { id: p.id, message: e instanceof HttpError && e.status === 403
+        ? 'Only a steward can flag a person.' : 'Could not flag this person.' };
     }
   }
 
@@ -1285,6 +1308,18 @@
             <input type="date" data-testid="person-hold-to" bind:value={holdTos[p.id]}
               oninput={() => { if (rowError?.id === p.id) rowError = null; }} />
           </label>
+          <span>flag <span data-testid="person-flag-shown">{flagShown(p, session.today)}</span></span>
+          <label>
+            Flag reason
+            <input data-testid="person-flag-reason" bind:value={flagReasons[p.id]}
+              oninput={() => { if (rowError?.id === p.id) rowError = null; }} />
+          </label>
+          <label>
+            until
+            <input type="date" data-testid="person-flag-until" bind:value={flagUntils[p.id]}
+              oninput={() => { if (rowError?.id === p.id) rowError = null; }} />
+          </label>
+          <button type="button" data-testid="person-flag" onclick={() => flag(p)}>Flag</button>
  <span>watched <span data-testid="person-watched">{watched(p) ? 'yes' : 'no'}</span></span>
           <button type="button" data-testid="person-watch" onclick={() => toggleWatch(p)}>{watched(p) ? 'Unwatch' : 'Watch'}</button>
           <button type="button" data-testid="person-hold-toggle" onclick={() => hold(p)}>Hold</button>
