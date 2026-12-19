@@ -1,0 +1,174 @@
+diff --git a/src/main/frontend/src/api/pools.ts b/src/main/frontend/src/api/pools.ts
+index 31bbe72d..4eab512d 100644
+--- a/src/main/frontend/src/api/pools.ts
++++ b/src/main/frontend/src/api/pools.ts
+@@ -61,8 +61,9 @@ export interface Pool {
+    *  of the sheet's own. */
+   crewId: number | null;
+   /** Each member's cut history, by history key (see historyKey) and then period name: for every
+-   *  period whose to-date is on or before the sheet's today, in from-date order, the member's cut
+-   *  as it stood at the end of that period; null when there was none. */
++   *  closed or soft-closed period, the cut fixed when it was closed; for every other period whose
++   *  to-date is on or before the sheet's today, the cut as it stood at the end of that period (in
++   *  from-date order); null when there was none. */
+   history?: Record<string, Record<string, string | null>> | null;
+ }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index 73bf961c..1e960f85 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -620,7 +620,8 @@ public final class PeriodController {
+ 
+     /**
+      * Closes an open period whose row the caller holds locked, inside the caller's transaction:
+-     * fixes its due-total and each person's due-total for it, and audits PERIOD_CLOSED (with
++     * fixes its due-total, each person's due-total for it and every pool member's cut as it stands
++     * now, and audits PERIOD_CLOSED (with
+      * auto=yes at its end when it was closed by a change of the sheet's today).
+      */
+     private static void closeLocked(Connection c, String sheet, String user, long periodId, String name,
+@@ -663,6 +664,7 @@ public final class PeriodController {
+             }
+             ps.executeBatch();
+         }
++        PoolController.freezeCuts(c, sheet, periodId);
+         Audit.record((soft ? "PERIOD_SOFT_CLOSED" : "PERIOD_CLOSED") + " sheet=" + sheet + " by=" + user + " period=" + name
+                 + " total=" + total.toPlainString() + (auto ? " auto=yes" : ""));
+     }
+@@ -758,7 +760,7 @@ public final class PeriodController {
+ 
+     /**
+      * POST /api/sheets/{id}/periods/{periodId}/reopen — reopen a closed period, by a steward only
+-     * (anyone else is refused with 403). Its fixed due-total is dropped, so it is live again. A
++     * (anyone else is refused with 403). Its fixed due-total and pool cuts are dropped, so it is live again. A
+      * soft-closed period is reopened the same way. Reopening a period neither closed nor soft-closed
+      * is refused (409). A refusal writes nothing. Answers
+      * every period as it now is.
+@@ -802,6 +804,7 @@ public final class PeriodController {
+                     ps.setLong(1, periodId);
+                     ps.executeUpdate();
+                 }
++                PoolController.thawCuts(c, periodId);
+                 Audit.record("PERIOD_REOPENED sheet=" + sheet + " by=" + user + " period=" + name);
+                 c.commit();
+             } catch (RuntimeException | SQLException e) {
+diff --git a/src/main/java/net/officefloor/hq/app/PoolController.java b/src/main/java/net/officefloor/hq/app/PoolController.java
+index c8093f11..87241de1 100644
+--- a/src/main/java/net/officefloor/hq/app/PoolController.java
++++ b/src/main/java/net/officefloor/hq/app/PoolController.java
+@@ -120,35 +120,83 @@ public final class PoolController {
+     }
+ 
+     /**
+-     * The pools, each with its members' cut history: for every period whose to-date is on or before
+-     * the sheet's today (by from-date), each member's cut as it stood at the end of that period (the
+-     * sheet as it stood then, that day its today; see {@link History#asOf}), by member key and then
+-     * period name; null when there was none.
++     * Fixes, inside the caller's transaction, every pool member's cut for the period as it stands
++     * now (replacing any fixed before), as a close or soft-close does.
++     */
++    static void freezeCuts(Connection c, String sheet, long periodId) throws SQLException {
++        thawCuts(c, periodId);
++        try (PreparedStatement ps = c.prepareStatement(
++                "INSERT INTO period_pool_cut (period_id, pool_id, member_key, cut) VALUES (?, ?, ?, ?)")) {
++            for (Pool p : pools(c, sheet)) {
++                for (Member m : p.members()) {
++                    ps.setLong(1, periodId);
++                    ps.setLong(2, p.id());
++                    ps.setString(3, key(m));
++                    ps.setBigDecimal(4, m.cut() == null ? null : new BigDecimal(m.cut()));
++                    ps.addBatch();
++                }
++            }
++            ps.executeBatch();
++        }
++    }
++
++    /** Drops the period's fixed cuts, so they are live again (a reopen). */
++    static void thawCuts(Connection c, long periodId) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("DELETE FROM period_pool_cut WHERE period_id = ?")) {
++            ps.setLong(1, periodId);
++            ps.executeUpdate();
++        }
++    }
++
++    /**
++     * The pools, each with its members' cut history, by member key and then period name (periods by
++     * from-date): for every closed or soft-closed period, each member's cut as it was fixed when the
++     * period was closed (null for a member who had none then, or was not yet a member); for every
++     * other period whose to-date is on or before the sheet's today, each member's cut as it stood at
++     * the end of that period (the sheet as it stood then, that day its today; see
++     * {@link History#asOf}); null when there was none.
+      */
+     static List<Pool> withHistory(Connection c, String sheet, List<Pool> pools) throws SQLException {
+         LocalDate today = SheetController.today(c, sheet);
+-        Map<String, LocalDate> periods = new LinkedHashMap<>();
++        record Shown(long id, LocalDate to, boolean fixed) {
++        }
++        Map<String, Shown> periods = new LinkedHashMap<>();
+         try (PreparedStatement ps = c.prepareStatement(
+-                "SELECT name, to_date FROM period WHERE sheet_id = ? AND to_date <= ? ORDER BY from_date")) {
++                "SELECT id, name, to_date, closed OR soft_closed FROM period WHERE sheet_id = ? "
++                        + "AND (to_date <= ? OR closed = TRUE OR soft_closed = TRUE) ORDER BY from_date")) {
+             ps.setString(1, sheet);
+             ps.setDate(2, Date.valueOf(today));
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
+-                    periods.put(rs.getString(1), rs.getDate(2).toLocalDate());
++                    periods.put(rs.getString(2), new Shown(rs.getLong(1), rs.getDate(3).toLocalDate(), rs.getBoolean(4)));
+                 }
+             }
+         }
+         // Per period: the cuts then, by pool id and member key.
+         Map<String, Map<Long, Map<String, String>>> then = new LinkedHashMap<>();
+-        for (Map.Entry<String, LocalDate> period : periods.entrySet()) {
++        for (Map.Entry<String, Shown> period : periods.entrySet()) {
+             Map<Long, Map<String, String>> cuts = new LinkedHashMap<>();
+-            try (History.AsOf view = History.asOf(sheet, period.getValue())) {
+-                for (Pool p : pools(view.connection(), sheet)) {
+-                    Map<String, String> byMember = new LinkedHashMap<>();
+-                    for (Member m : p.members()) {
+-                        byMember.put(key(m), m.cut());
++            if (period.getValue().fixed()) {
++                try (PreparedStatement ps = c.prepareStatement(
++                        "SELECT pool_id, member_key, cut FROM period_pool_cut WHERE period_id = ?")) {
++                    ps.setLong(1, period.getValue().id());
++                    try (ResultSet rs = ps.executeQuery()) {
++                        while (rs.next()) {
++                            BigDecimal cut = rs.getBigDecimal(3);
++                            cuts.computeIfAbsent(rs.getLong(1), k -> new LinkedHashMap<>())
++                                    .put(rs.getString(2), cut == null ? null : cut.setScale(2).toPlainString());
++                        }
++                    }
++                }
++            } else {
++                try (History.AsOf view = History.asOf(sheet, period.getValue().to())) {
++                    for (Pool p : pools(view.connection(), sheet)) {
++                        Map<String, String> byMember = new LinkedHashMap<>();
++                        for (Member m : p.members()) {
++                            byMember.put(key(m), m.cut());
++                        }
++                        cuts.put(p.id(), byMember);
+                     }
+-                    cuts.put(p.id(), byMember);
+                 }
+             }
+             then.put(period.getKey(), cuts);
+diff --git a/src/main/resources/db/migration/V116__period_pool_cut.sql b/src/main/resources/db/migration/V116__period_pool_cut.sql
+new file mode 100644
+index 00000000..5159cb1a
+--- /dev/null
++++ b/src/main/resources/db/migration/V116__period_pool_cut.sql
+@@ -0,0 +1,11 @@
++-- Each pool member's cut for a closed or soft-closed period, fixed when the period was closed (or
++-- soft-closed): the cut as it stood at that moment, by pool id (a crew's pool is -crewId) and member
++-- key (the person's id, or pool:<id> for a member pool); cut NULL when the member had none. A member
++-- with no line (added after the close) has none for the period. Reopening deletes the period's lines.
++CREATE TABLE period_pool_cut (
++    period_id BIGINT NOT NULL REFERENCES period (id),
++    pool_id BIGINT NOT NULL,
++    member_key VARCHAR(64) NOT NULL,
++    cut DECIMAL(19, 2),
++    PRIMARY KEY (period_id, pool_id, member_key)
++);
