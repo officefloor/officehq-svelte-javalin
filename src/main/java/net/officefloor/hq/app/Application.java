@@ -76,6 +76,7 @@ public class Application {
             config.routes.get("/api/sheets/{id}/compare", SheetController::compare);
             config.routes.get("/api/sheets/{id}/snapshots/compare", SnapshotController::compare);
             config.routes.get("/api/sheets/{id}/search", SearchController::search);
+            config.routes.get("/api/sheets/{id}/tree-people", SearchController::treePeople);
             config.routes.get("/api/sheets/{id}/people", PersonController::list);
             config.routes.post("/api/sheets/{id}/people", Rollup.tracked(PersonController::add));
             config.routes.post("/api/sheets/{id}/people/{personId}", Rollup.tracked(PersonController::update));

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { session } from '../state/session.svelte';
-  import { searchTree, type SearchLine } from '../api/search';
+  import { searchTree, treePeople, type SearchLine } from '../api/search';
+  import { downloadCsv } from '../lib/csv';
 
   const sheet = session.sheet;
 
@@ -25,6 +26,20 @@
       loading = false;
     }
   }
+
+  let exportError = $state('');
+
+  /** Download the people of the whole tree as a CSV file. */
+  async function exportTree(): Promise<void> {
+    exportError = '';
+    try {
+      const people = await treePeople(sheet);
+      downloadCsv([['sheet', 'name', 'grade', 'due-total'],
+        ...people.map((p) => [p.sheet, p.name, p.grade, p.dueTotal])], `tree-${sheet}.csv`);
+    } catch {
+      exportError = 'Could not export the tree.';
+    }
+  }
 </script>
 
 <section data-testid="tree-search">
@@ -38,6 +53,8 @@
     <span>Found <span data-testid="search-count">{count ?? ''}</span></span>
     {#if error}<p data-testid="search-error" role="alert">{error}</p>{/if}
   </form>
+  <button type="button" data-testid="export-tree" onclick={exportTree}>Export tree CSV</button>
+  {#if exportError}<p data-testid="export-tree-error" role="alert">{exportError}</p>{/if}
   <ol data-testid="search-lines">
     {#each lines as line, i (i)}
       <li data-testid="search-line">{line.sheet} {line.name} {line.dueTotal}</li>
