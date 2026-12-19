@@ -8,16 +8,16 @@
   import { cents } from '../api/claims';
   import { DATE, PCT } from '../api/rates';
   import { GRADES, type Grade } from '../api/people';
-  import { DAYS, LIMIT, PERM, PERM_ACTIONS, ROLES, STANDING, getSettings, saveSettings, setRole, type PermAction, type Settings, type SettingsChange } from '../api/settings';
+  import { DAYS, LIMIT, PERM, PERM_ACTIONS, ROLES, ROUNDING_MODES, STANDING, getSettings, saveSettings, setRole, type PermAction, type Settings, type SettingsChange } from '../api/settings';
 
   const sheet = session.sheet;
   parentSheet.id = null; // until this sheet's settings are read
 
-  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, floorDated: [], latePctDated: [], proofThreshold: null, noteThreshold: null, permissions: {}, graceDays: null, entryDate: null, gradeGrace: {}, gradeProofThreshold: {}, pot: null, parent: null, fiscalStartMonth: 1, alertThreshold: null });
+  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, floorDated: [], latePctDated: [], proofThreshold: null, noteThreshold: null, permissions: {}, graceDays: null, entryDate: null, gradeGrace: {}, gradeProofThreshold: {}, pot: null, parent: null, fiscalStartMonth: 1, alertThreshold: null, rounding: null, roundingDated: [] });
 
   /** The settings that are dated, by the key of their fields; each is saved from its from-date. */
-  type DatedKey = 'clerk-limit' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'grace-A' | 'grace-B' | 'grace-C' | 'late-pct' | 'cap' | 'proof-threshold' | 'proof-threshold-A' | 'proof-threshold-B' | 'proof-threshold-C' | 'note-threshold';
-  const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'note-threshold': '' };
+  type DatedKey = 'clerk-limit' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'grace-A' | 'grace-B' | 'grace-C' | 'late-pct' | 'cap' | 'proof-threshold' | 'proof-threshold-A' | 'proof-threshold-B' | 'proof-threshold-C' | 'note-threshold' | 'rounding';
+  const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'note-threshold': '', rounding: '' };
   // The from-date typed for each dated setting ('' for the sheet's today).
   let fromValue = $state<Record<DatedKey, string>>({ ...NO_FROM });
 
@@ -58,6 +58,8 @@
   let potTyped = $state(false);
   let alertThresholdValue = $state('');
   let alertThresholdTyped = $state(false);
+  let roundingValue = $state('');
+  let roundingTyped = $state(false);
   let parentValue = $state('');
   let parentTyped = $state(false);
   let fiscalStartValue = $state('');
@@ -115,6 +117,9 @@
     potTyped = false;
     alertThresholdValue = s.alertThreshold ?? '';
     alertThresholdTyped = false;
+    late.rounding = s.roundingDated;
+    roundingValue = s.rounding ?? '';
+    roundingTyped = false;
     parentValue = s.parent ?? '';
     parentTyped = false;
     parentSheet.id = s.parent;
@@ -199,6 +204,10 @@
     if (entryDateTyped) change.entryDate = entryDateValue.trim();
     if (potTyped) change.pot = potValue.trim();
     if (alertThresholdTyped) change.alertThreshold = alertThresholdValue.trim();
+    if (roundingTyped) {
+      change.rounding = roundingValue.trim();
+      change.roundingFrom = fromOf('rounding');
+    }
     if (parentTyped) change.parent = parentValue.trim();
     if (fiscalStartTyped) change.fiscalStartMonth = fiscalStartValue.trim();
     const typedPerms = PERM_ACTIONS.filter((a) => permTyped[a]);
@@ -212,7 +221,7 @@
         return;
       }
     }
-    const typedFroms = [change.clerkLimitFrom, change.floorFrom, change.termsFrom, change.latePctFrom, change.capFrom, change.proofThresholdFrom, change.noteThresholdFrom,
+    const typedFroms = [change.clerkLimitFrom, change.floorFrom, change.termsFrom, change.latePctFrom, change.capFrom, change.proofThresholdFrom, change.noteThresholdFrom, change.roundingFrom,
       ...Object.values(change.gradeTermsFrom ?? {}), ...Object.values(change.gradeGraceFrom ?? {}),
       ...Object.values(change.gradeProofThresholdFrom ?? {})];
     if (typedFroms.some((from) => from !== undefined && !(DATE.test(from) && !Number.isNaN(Date.parse(from))))) {
@@ -290,6 +299,10 @@
     }
     if (change.alertThreshold && !LIMIT.test(change.alertThreshold)) {
       settingsError = 'Type the alert threshold as an amount of 0.00 or more, with up to two decimals, or leave it blank for off.';
+      return;
+    }
+    if (change.rounding && !(ROUNDING_MODES as string[]).includes(change.rounding)) {
+      settingsError = 'Type the rounding mode as half-up or half-even, or leave it blank for none (then the policy date decides).';
       return;
     }
     if (change.fiscalStartMonth && !(/^\d{1,2}$/.test(change.fiscalStartMonth) && Number(change.fiscalStartMonth) >= 1 && Number(change.fiscalStartMonth) <= 12)) {
@@ -467,6 +480,16 @@
     <label>
       Alert threshold: a person whose due-total rises above it is alerted in the audit (blank: off)
       <input data-testid="setting-alert-threshold" inputmode="decimal" bind:value={alertThresholdValue} onfocus={() => (alertThresholdTyped = true)} oninput={() => (alertThresholdTyped = true)} />
+    </label>
+    <p>Rounding mode in force (blank: none, the policy date decides): <span data-testid="setting-rounding-current">{settings.rounding ?? ''}</span></p>
+    <label>
+      Rounding mode: half-up or half-even; a claim whose date has one in force rounds every live figure by it (blank: none)
+      <input data-testid="setting-rounding" list="rounding-modes" bind:value={roundingValue} onfocus={() => (roundingTyped = true)} oninput={() => (roundingTyped = true)} />
+      <datalist id="rounding-modes">{#each ROUNDING_MODES as m (m)}<option value={m}></option>{/each}</datalist>
+    </label>
+    <label>
+      Rounding mode from (blank: the sheet's today)
+      <input data-testid="setting-rounding-from" inputmode="numeric" placeholder="YYYY-MM-DD" bind:value={fromValue['rounding']} oninput={() => (roundingTyped = true)} />
     </label>
     <p>Parent sheet (blank: none): <span data-testid="setting-parent-current">{settings.parent ?? ''}</span></p>
     <label>

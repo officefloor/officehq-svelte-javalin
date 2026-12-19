@@ -129,13 +129,19 @@ export interface Late {
   today: string;
   pct: DatedValue[];
   policyDate: string;
+  /** The rounding modes by from-date ('' for none); a claim whose date has one in force rounds by it. */
+  rounding: DatedValue[];
 }
 
-/** How a claim's live figures round: half up when it is dated before the policy date, half to
+/** How a claim's live figures round: by the sheet's rounding mode in force on its date when it has
+ *  one; else half up when it is dated before the policy date, half to
  *  even on or after it. A correction goes by the date of the claim it corrects. */
 export function rounding(c: Claim, late: Late): Rounding {
+  const date = c.correctsDate ?? c.date;
+  const mode = valueOn(late.rounding, date, '');
+  if (mode === 'half-up' || mode === 'half-even') return mode;
   const policy = late.policyDate || late.today;
-  return (c.correctsDate ?? c.date) < policy ? 'half-up' : 'half-even';
+  return date < policy ? 'half-up' : 'half-even';
 }
 
 /** A claim's late charge in cents on its figure: for each full 30 days it is overdue, the late

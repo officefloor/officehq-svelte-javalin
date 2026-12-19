@@ -381,7 +381,8 @@ public final class StatementController {
      * percents (each 30-day boundary past a due-by takes the one in force on it) and its policy date (the sheet's today
      * when it has none).
      */
-    record Late(LocalDate today, SettingsController.Dated pct, LocalDate policy) {
+    record Late(LocalDate today, SettingsController.Dated pct, LocalDate policy,
+            java.util.NavigableMap<LocalDate, String> modes) {
     }
 
     /** The sheet's late charge terms and policy date as the connection sees them. */
@@ -389,14 +390,20 @@ public final class StatementController {
         LocalDate today = SheetController.today(c, sheet);
         LocalDate policy = SettingsController.policyDate(c, sheet);
         return new Late(today, SettingsController.latePct(c, sheet),
-                policy == null ? today : policy);
+                policy == null ? today : policy, SettingsController.roundingModes(c, sheet));
     }
 
     /**
-     * How a claim's live figures round to the cent: half up when it is dated before the policy date,
+     * How a claim's live figures round to the cent: by the sheet's rounding mode in force on its date when
+     * it has one; else half up when it is dated before the policy date,
      * half to even when on or after it. A correction goes by the date of the claim it corrects.
      */
     static java.math.RoundingMode rounding(ClaimController.Claim claim, Late late) {
+        java.util.Map.Entry<LocalDate, String> mode = late.modes().floorEntry(claim.roundingDate());
+        if (mode != null && !mode.getValue().isEmpty()) {
+            return mode.getValue().equals(SettingsController.HALF_UP) ? java.math.RoundingMode.HALF_UP
+                    : java.math.RoundingMode.HALF_EVEN;
+        }
         return claim.roundingDate().isBefore(late.policy())
                 ? java.math.RoundingMode.HALF_UP
                 : java.math.RoundingMode.HALF_EVEN;

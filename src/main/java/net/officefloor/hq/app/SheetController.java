@@ -212,16 +212,20 @@ public final class SheetController {
             c.setAutoCommit(false);
             try {
                 // Before the change takes effect, each person's due-total on the day being left is
-                // written, in list order, ahead of any period closes and the change's rollup lines.
-                if (!today.equals(today(c, id))) {
-                    snapshot(c, id, user);
-                }
+                // taken; it is written, in list order, ahead of any period closes and the change's
+                // rollup lines, once the new today is set (so the sheet as of the day left does not
+                // yet hold it).
+                LocalDate left = today(c, id);
+                Rollup.Snapshot leaving = today.equals(left) ? null : Rollup.snapshot(c, id);
                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
                     ps.setDate(1, Date.valueOf(today));
                     ps.setString(2, id);
                     if (ps.executeUpdate() == 0) {
                         throw new NotFoundResponse("no such sheet");
                     }
+                }
+                if (leaving != null) {
+                    snapshot(c, id, user, left, leaving);
                 }
                 // A changed today releases every claim editor's lock on the sheet.
                 ClaimController.unlockAll(c, id);
@@ -238,10 +242,9 @@ public final class SheetController {
         }
     }
 
-    /** Writes a SNAPSHOT line per person, in list order, with the due-total as it stands now. */
-    private static void snapshot(Connection c, String id, String user) throws SQLException {
-        Rollup.Snapshot now = Rollup.snapshot(c, id);
-        LocalDate left = today(c, id);
+    /** Writes a SNAPSHOT line per person, in list order, with their due-total on the day left. */
+    private static void snapshot(Connection c, String id, String user, LocalDate left, Rollup.Snapshot now)
+            throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "INSERT INTO person_snapshot (sheet_id, person_id, snapshot_date, due_total) VALUES (?, ?, ?, ?)")) {
             for (Map.Entry<Long, Rollup.Figures> e : now.people().entrySet()) {

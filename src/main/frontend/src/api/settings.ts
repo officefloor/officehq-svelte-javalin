@@ -20,6 +20,11 @@ export const STANDING: Record<PermAction, string> = {
 };
 
 /** A permission as typed: a comma separated list of roles. */
+/** The rounding modes a sheet may have in force. */
+export type RoundingMode = 'half-up' | 'half-even';
+
+export const ROUNDING_MODES: RoundingMode[] = ['half-up', 'half-even'];
+
 export const PERM = /^\s*(clerk|steward)\s*(,\s*(clerk|steward)\s*)*$/;
 
 export interface RoleRow {
@@ -76,6 +81,10 @@ export interface Settings {
   /** Two decimals, or null for off: a change that takes a person's due-total from at or below it
    *  to above it is audited with an ALERT line. Not dated. */
   alertThreshold: string | null;
+  /** The rounding mode in force on the sheet's today (half-up or half-even), or null for none. */
+  rounding: RoundingMode | null;
+  /** Every rounding mode recorded, by from-date ('' for none: a claim then rounds by the policy date). */
+  roundingDated: DatedValue[];
   /** The grades' grace days in force on the sheet's today, by grade; a grade left out has none. A
    *  claim whose person's grade on its date has a grace in force on its date is overdue only once
    *  its due-by plus them is past. Dated. */
@@ -146,6 +155,9 @@ export interface SettingsChange {
   fiscalStartMonth?: string;
   /** An amount with up to two decimals; blank: off. Not dated. */
   alertThreshold?: string;
+  /** half-up or half-even; blank: none (a claim rounds by the policy date). */
+  rounding?: string;
+  roundingFrom?: string;
   /** A grade's grace days; blank: none. */
   gradeGrace?: Partial<Record<Grade, string>>;
   gradeGraceFrom?: Partial<Record<Grade, string>>;

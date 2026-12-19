@@ -6,7 +6,9 @@
 //              // before every from-date); set whenever the sheet's settings are read or saved
 //   late.policyDate   // YYYY-MM-DD, or '' for none (then the sheet's today): a claim dated before it
 //                     // rounds half up, one on or after it half to even
+//   late.rounding   // the rounding modes by from-date ('' for none): a claim whose date has one in
+//                   // force rounds by it, else by the policy date
 
 import type { DatedValue } from '../api/rates';
 
-export const late = $state({ pct: [] as DatedValue[], policyDate: '' });
+export const late = $state({ pct: [] as DatedValue[], policyDate: '', rounding: [] as DatedValue[] });

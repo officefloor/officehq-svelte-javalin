@@ -58,6 +58,9 @@ import java.util.regex.Pattern;
  *
  * The alert threshold (two decimals; off when blank; not dated): a change that takes a person's
  * due-total from at or below it (or no due-total) to above it is followed by an ALERT line (see Rollup).
+ *
+ * The rounding mode (dated, like the floor): half-up or half-even, blank for none. A claim whose date has
+ * one in force rounds every live figure by it; one with none in force on its date rounds by the policy date.
  */
 public final class SettingsController {
 
@@ -74,6 +77,10 @@ public final class SettingsController {
     private static final Map<String, String> STANDING = Map.of("open", "clerk,steward", "settle", "clerk,steward",
             "void", "clerk,steward", "close", "clerk,steward", "reassign", "steward", "reopen", "steward");
     private static final Set<String> GRADES = Set.of("A", "B", "C");
+    /** The rounding modes a sheet may have in force (blank: none, then the policy date decides). */
+    static final String HALF_UP = "half-up";
+    static final String HALF_EVEN = "half-even";
+    private static final Set<String> ROUNDING_MODES = Set.of(HALF_UP, HALF_EVEN);
     private static final BigDecimal DEFAULT_FLOOR = new BigDecimal("1.00");
     private static final int DEFAULT_TERMS = 14;
     private static final BigDecimal DEFAULT_LATE_PCT = new BigDecimal("0.00");
@@ -101,7 +108,7 @@ public final class SettingsController {
             List<DatedValue> floorDated, List<DatedValue> latePctDated, String proofThreshold,
             Map<String, String> permissions, Integer graceDays, String noteThreshold, String entryDate,
             Map<String, Integer> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent,
-            int fiscalStartMonth, String alertThreshold) {
+            int fiscalStartMonth, String alertThreshold, String rounding, List<DatedValue> roundingDated) {
     }
 
     /** The request body of a role set. */
@@ -122,7 +129,7 @@ public final class SettingsController {
             String graceDays, String noteThreshold, String noteThresholdFrom, String entryDate,
             Map<String, String> gradeGrace, Map<String, String> gradeGraceFrom,
             Map<String, String> gradeProofThreshold, Map<String, String> gradeProofThresholdFrom, String pot,
-            String parent, String fiscalStartMonth, String alertThreshold) {
+            String parent, String fiscalStartMonth, String alertThreshold, String rounding, String roundingFrom) {
     }
 
     /** GET /api/sheets/{id}/settings — the sheet's roles and clerk limit. */
@@ -176,7 +183,7 @@ public final class SettingsController {
         String sheet = SheetController.sheetId(ctx);
         SettingsBody body = ctx.bodyAsClass(SettingsBody.class);
         if (body == null) {
-            body = new SettingsBody(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+            body = new SettingsBody(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
         }
         // The dated settings to record, in the order they are audited: key, value as stored, typed from-date.
         List<String[]> dated = new ArrayList<>();
@@ -254,6 +261,13 @@ public final class SettingsController {
                     datedAfter.add(new String[] {"grace-" + e.getKey(), days, from});
                 }
             }
+        }
+        if (body.rounding() != null) {
+            String mode = body.rounding().trim();
+            if (!mode.isEmpty() && !ROUNDING_MODES.contains(mode)) {
+                throw new BadRequestResponse("the rounding mode must be half-up or half-even, or blank for none");
+            }
+            datedAfter.add(new String[] {"rounding", mode, body.roundingFrom()});
         }
         // The permissions to save, by action in the matrix's order: the roles as stored ('' for the standing rule).
         Map<String, String> perms = new java.util.LinkedHashMap<>();
@@ -924,6 +938,14 @@ public final class SettingsController {
         return cap == null ? dueCents : Math.min(dueCents, cap.movePointRight(2).longValueExact());
     }
 
+    /**
+     * The sheet's rounding modes by from-date (half-up, half-even, or blank for none); a claim whose date
+     * has one in force rounds its live figures by it, else by the policy date.
+     */
+    static NavigableMap<LocalDate, String> roundingModes(Connection c, String sheet) throws SQLException {
+        return recorded(c, sheet, "rounding");
+    }
+
     /** The sheet's floors by from-date: the least a claim's live due can be (1.00 before every from-date). */
     static Dated floor(Connection c, String sheet) throws SQLException {
         return dated(c, sheet, "floor", DEFAULT_FLOOR);
@@ -942,6 +964,10 @@ public final class SettingsController {
         LocalDate entryDate = entryDate(c, sheet);
         BigDecimal pot = pot(c, sheet);
         BigDecimal alert = alertThreshold(c, sheet);
+        NavigableMap<LocalDate, String> modes = roundingModes(c, sheet);
+        Map.Entry<LocalDate, String> mode = modes.floorEntry(today);
+        List<DatedValue> modesDated = new ArrayList<>();
+        modes.forEach((d, v) -> modesDated.add(new DatedValue(d.toString(), v)));
         List<Role> roles = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT user_name, role FROM sheet_role WHERE sheet_id = ? ORDER BY user_name")) {
@@ -962,6 +988,7 @@ public final class SettingsController {
                 graceDays(c, sheet), noteThreshold == null ? null : noteThreshold.toPlainString(),
                 entryDate == null ? null : entryDate.toString(), gradeGrace(c, sheet, today),
                 gradeProofThreshold(c, sheet, today), pot == null ? null : pot.toPlainString(), parent(c, sheet),
-                fiscalStartMonth(c, sheet), alert == null ? null : alert.toPlainString());
+                fiscalStartMonth(c, sheet), alert == null ? null : alert.toPlainString(),
+                mode == null || mode.getValue().isEmpty() ? null : mode.getValue(), modesDated);
     }
 }

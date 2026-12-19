@@ -37,7 +37,7 @@
   /** The figures of the sheets below this one, added up, as the store held them when the sheet was loaded. */
   let descendants = $state<DescendantFigures>({ sheets: 0, peopleCount: 0, dueTotal: 0, overdueTotal: 0 });
   // What a claim's late charge is worked out from.
-  let lateTerms = $derived({ today: session.today, pct: late.pct, policyDate: late.policyDate });
+  let lateTerms = $derived({ today: session.today, pct: late.pct, policyDate: late.policyDate, rounding: late.rounding });
   let claimedTotal = $derived(people.reduce((sum, p) => sum + claimedCents(liveClaims(p, session.today)), 0));
 
   /** The grade a person has in force on the sheet's today: the one their row shows. */
@@ -811,6 +811,7 @@
       floor.dated = settings.floorDated;
       late.pct = settings.latePctDated;
       late.policyDate = settings.policyDate ?? '';
+      late.rounding = settings.roundingDated;
       cap.cents = settings.cap === null ? null : cents(settings.cap);
       ratesParent = settings.parent;
       parentSheet.id = settings.parent;
