@@ -10,7 +10,7 @@
   import { HttpError } from '../api/http';
   import { getClaimTimeline } from '../api/audit';
   import {
-    AMOUNT, CLAIM_AMOUNT, addClaim, deferClaim, remindClaim, waiveClaim, holdClaim, deferred, dueBy, overdue, reviewLate, changeClaimStatus, redateClaim, resettleClaim, splitClaim, addClaimProof, PROOF_KINDS, type ProofKind, addClaimComment, addClaimLine, updateClaim, lockClaim, unlockClaim, lockedBy, refTaken, tagList, type Claim, type ClaimAction,
+    AMOUNT, CLAIM_AMOUNT, addClaim, deferClaim, remindClaim, waiveClaim, holdClaim, deferred, dueBy, overdue, reviewLate, changeClaimStatus, redateClaim, resettleClaim, splitClaim, settlePartClaim, addClaimProof, PROOF_KINDS, type ProofKind, addClaimComment, addClaimLine, updateClaim, lockClaim, unlockClaim, lockedBy, refTaken, tagList, type Claim, type ClaimAction,
   } from '../api/claims';
   import { claimDueCents, dueText, type Rates } from '../api/rates';
   import { reassignClaim, type GradeFrom, type Person } from '../api/people';
@@ -398,6 +398,39 @@
           : e instanceof HttpError && e.status === 400
           ? 'Type an amount above 0.00 and below the claim\'s amount to split off.'
           : 'Could not split this claim.',
+      };
+    }
+  }
+
+  /** The amount typed to part-settle each claim, by claim id. */
+  let settlePartAmounts = $state<Record<number, string>>({});
+
+  // The server decides whether the split and the settle may both go through; either refused refuses both.
+  async function settlePart(c: Claim): Promise<void> {
+    actionError = null;
+    const part = (settlePartAmounts[c.id] ?? '').trim();
+    if (!AMOUNT.test(part)) {
+      actionError = { id: c.id, message: 'Type an amount above 0.00 and below the claim\'s amount to settle.' };
+      return;
+    }
+    try {
+      const [added, saved] = await settlePartClaim(session.sheet, c.id, part);
+      delete settlePartAmounts[c.id];
+      onchange([added, ...claims.map((x) => (x.id === saved.id ? saved : x))]);
+    } catch (e) {
+      actionError = {
+        id: c.id,
+        message: e instanceof HttpError && e.status === 403
+          ? 'You may not settle part of this claim: your role, or you opened or last edited it.'
+          : e instanceof HttpError && e.status === 409
+          ? 'Only an open claim that is not deferred can be part-settled.'
+          : e instanceof HttpError && e.status === 422
+          ? 'This claim\'s due is above the proof threshold: add a proof before settling part of it.'
+          : e instanceof HttpError && e.status === 423
+          ? 'This claim falls due in a closed period, so it cannot be part-settled.'
+          : e instanceof HttpError && e.status === 400
+          ? 'Type an amount above 0.00 and below the claim\'s amount to settle.'
+          : 'Could not settle part of this claim.',
       };
     }
   }
@@ -793,6 +826,9 @@
         <input data-testid="claim-split-amount" inputmode="decimal" aria-label="Amount to split off"
           bind:value={() => splitAmounts[c.id] ?? '', (v) => { splitAmounts[c.id] = v; if (actionError?.id === c.id) actionError = null; }} />
         <button type="button" data-testid="claim-split" onclick={() => split(c)}>Split</button>
+        <input data-testid="claim-settle-part-amount" inputmode="decimal" aria-label="Amount to settle"
+          bind:value={() => settlePartAmounts[c.id] ?? '', (v) => { settlePartAmounts[c.id] = v; if (actionError?.id === c.id) actionError = null; }} />
+        <button type="button" data-testid="claim-settle-part" onclick={() => settlePart(c)}>Settle part</button>
         <button type="button" data-testid="claim-resettle" onclick={() => resettle(c)}>Re-settle</button>
         <label>
           Void reason

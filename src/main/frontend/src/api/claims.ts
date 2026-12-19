@@ -233,6 +233,12 @@ export function splitClaim(sheet: string, id: number, amount: string): Promise<[
   return postJson<[Claim, Claim]>(`${sheetBase(sheet)}/claims/${id}/split`, { amount });
 }
 
+/** Part-settle an OPEN claim: split the amount off and settle the new claim (PENDING above the clerk limit);
+ *  answers the new claim, then the original. */
+export function settlePartClaim(sheet: string, id: number, amount: string): Promise<[Claim, Claim]> {
+  return postJson<[Claim, Claim]>(`${sheetBase(sheet)}/claims/${id}/settle-part`, { amount });
+}
+
 /** Re-date an OPEN or PENDING claim (a steward only); its due-by stays as it was fixed. */
 export function redateClaim(sheet: string, id: number, date: string): Promise<Claim> {
   return postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/redate`, { date });
