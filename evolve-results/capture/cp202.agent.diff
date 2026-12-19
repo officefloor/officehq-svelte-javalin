@@ -1,0 +1,240 @@
+diff --git a/src/main/frontend/src/api/sheets.ts b/src/main/frontend/src/api/sheets.ts
+index f0fc5ec3..4c06ef72 100644
+--- a/src/main/frontend/src/api/sheets.ts
++++ b/src/main/frontend/src/api/sheets.ts
+@@ -57,3 +57,18 @@ export interface DescendantFigures {
+ export function getDescendants(id: string, self = false): Promise<DescendantFigures> {
+   return getJson<DescendantFigures>(`/api/sheets/${encodeURIComponent(id)}/descendants${self ? '?self=true' : ''}`);
+ }
++
++/** One person's line of a snapshot comparison; `then`/`now` are '' when there is no figure. */
++export interface SnapshotLine {
++  personId: number;
++  name: string;
++  then: string;
++  now: string;
++}
++
++/** Compare two snapshot dates, per person in list order: the due-total snapshotted when the sheet's
++ *  today was changed away from `from`, and likewise for `to` (the due-total now when `to` is ''). */
++export function compareSnapshots(id: string, from: string, to: string): Promise<SnapshotLine[]> {
++  const q = new URLSearchParams({ from, to });
++  return getJson<SnapshotLine[]>(`/api/sheets/${encodeURIComponent(id)}/snapshots/compare?${q}`);
++}
+diff --git a/src/main/frontend/src/components/SnapshotCompare.svelte b/src/main/frontend/src/components/SnapshotCompare.svelte
+new file mode 100644
+index 00000000..924f7109
+--- /dev/null
++++ b/src/main/frontend/src/components/SnapshotCompare.svelte
+@@ -0,0 +1,47 @@
++<script lang="ts">
++  import { session } from '../state/session.svelte';
++  import { compareSnapshots, type SnapshotLine } from '../api/sheets';
++
++  let from = $state('');
++  let to = $state('');
++  let lines = $state<SnapshotLine[]>([]);
++  let error = $state('');
++  let busy = $state(false);
++
++  /** A line as shown: the name then each figure, an empty figure leaving no trailing space. */
++  function text(line: SnapshotLine): string {
++    return [line.name, line.then, line.now].join(' ').trim();
++  }
++
++  async function submit(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    if (busy) return;
++    error = '';
++    lines = [];
++    busy = true;
++    try {
++      lines = await compareSnapshots(session.sheet, from.trim(), to.trim());
++    } catch {
++      error = 'Could not compare the snapshots.';
++    } finally {
++      busy = false;
++    }
++  }
++</script>
++
++<form data-testid="snapshot-form" onsubmit={submit}>
++  <h2>Compare snapshots</h2>
++  <label>
++    From
++    <input type="date" data-testid="snapshot-from" bind:value={from} oninput={() => (error = '')} />
++  </label>
++  <label>
++    To
++    <input type="date" data-testid="snapshot-to" bind:value={to} oninput={() => (error = '')} />
++  </label>
++  <button type="submit" data-testid="snapshot-compare" disabled={busy}>Compare</button>
++  {#if error}<p data-testid="snapshot-error" role="alert">{error}</p>{/if}
++  <ul>
++    {#each lines as line (line.personId)}<li data-testid="snapshot-line">{text(line)}</li>{/each}
++  </ul>
++</form>
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index 39be19f7..ddf4efaf 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -15,6 +15,7 @@
+   import Templates from '../components/Templates.svelte';
+   import AuditViewer from '../components/AuditViewer.svelte';
+   import TreeSearch from '../components/TreeSearch.svelte';
++  import SnapshotCompare from '../components/SnapshotCompare.svelte';
+ </script>
+ 
+ {#if !session.user}
+@@ -35,6 +36,7 @@
+       <Notes />
+       <Templates />
+       <People />
++      <SnapshotCompare />
+       <TreeSearch />
+       <AuditViewer />
+     {/key}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 4525acad..df99c5ef 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -73,6 +73,7 @@ public class Application {
+             // Clone holds the rollup locks of both sheets itself: it changes two sheets at once.
+             config.routes.post("/api/sheets/{id}/clone", SheetCloneController::cloneSheet);
+             config.routes.get("/api/sheets/{id}/descendants", SheetController::descendants);
++            config.routes.get("/api/sheets/{id}/snapshots/compare", SnapshotController::compare);
+             config.routes.get("/api/sheets/{id}/search", SearchController::search);
+             config.routes.get("/api/sheets/{id}/people", PersonController::list);
+             config.routes.post("/api/sheets/{id}/people", Rollup.tracked(PersonController::add));
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index ba458195..5faad5c8 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -1215,6 +1215,21 @@ public final class PersonController {
+         return out;
+     }
+ 
++    /** The people on a sheet with a retirement date set (whether or not today has reached it). */
++    static java.util.Set<Long> retired(Connection c, String sheet) throws SQLException {
++        java.util.Set<Long> out = new java.util.HashSet<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT id FROM person WHERE sheet_id = ? AND retired_from IS NOT NULL")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    out.add(rs.getLong(1));
++                }
++            }
++        }
++        return out;
++    }
++
+     /** The date a person is retired from, or null when they are not retired. */
+     static LocalDate retiredFrom(Connection c, String sheet, long personId) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index 76aa5bbd..4de07bf9 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -99,7 +99,7 @@ public final class SheetController {
+ 
+     /**
+      * Adds a sheet's per-grade due-totals (each person's due-total, n/a as nothing, under the grade in
+-     * force on the sheet's today; retired people left out) and per-status claim counts into the maps.
++     * force on the sheet's today; retired people — any retirement date set, as the list shows them — left out) and per-status claim counts into the maps.
+      */
+     private static void addBreakdown(Connection c, String sheet, Rollup.Snapshot figures,
+             java.util.Map<String, Long> gradeDue, java.util.Map<String, Long> statusCounts) throws SQLException {
+@@ -114,7 +114,7 @@ public final class SheetController {
+             }
+         }
+         java.util.Map<Long, java.util.List<PersonController.GradeFrom>> grades = PersonController.gradesByPerson(c, sheet);
+-        java.util.Set<Long> retired = PersonController.retiredOn(c, sheet, today);
++        java.util.Set<Long> retired = PersonController.retired(c, sheet);
+         for (java.util.Map.Entry<Long, Rollup.Figures> e : figures.people().entrySet()) {
+             if (retired.contains(e.getKey()) || "n/a".equals(e.getValue().dueTotal())) {
+                 continue;
+diff --git a/src/main/java/net/officefloor/hq/app/SnapshotController.java b/src/main/java/net/officefloor/hq/app/SnapshotController.java
+new file mode 100644
+index 00000000..1ea571f6
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/SnapshotController.java
+@@ -0,0 +1,78 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.BadRequestResponse;
++import io.javalin.http.Context;
++import java.sql.Connection;
++import java.sql.Date;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.time.LocalDate;
++import java.time.format.DateTimeParseException;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Map;
++
++/** Comparing two snapshot dates: each person's due-total snapshotted on one date against another. */
++public final class SnapshotController {
++
++    private SnapshotController() {
++    }
++
++    /** One person's line of a comparison: {@code then}/{@code now} are "" when there is no figure. */
++    public record Line(long personId, String name, String then, String now) {
++    }
++
++    /**
++     * GET /api/sheets/{id}/snapshots/compare?from=&to= — per person in list order, the due-total of
++     * the SNAPSHOT written when the sheet's today was changed away from the from-date ("" when there
++     * is none) and likewise for the to-date, or the person's due-total now when the to-date is blank.
++     * When several snapshots were taken leaving the same date, the latest is used.
++     */
++    public static void compare(Context ctx) throws SQLException {
++        SheetController.user(ctx);
++        String id = SheetController.sheetId(ctx);
++        LocalDate from = date(ctx.queryParam("from"), "from");
++        LocalDate to = date(ctx.queryParam("to"), "to");
++        try (Connection c = SheetController.reading(ctx, id)) {
++            Rollup.Snapshot current = Rollup.snapshot(c, id);
++            Map<Long, String> thenFigures = from == null ? Map.of() : taken(c, id, from);
++            Map<Long, String> nowFigures = to == null ? null : taken(c, id, to);
++            List<Line> lines = new ArrayList<>();
++            for (Map.Entry<Long, Rollup.Figures> e : current.people().entrySet()) {
++                long personId = e.getKey();
++                String then = thenFigures.getOrDefault(personId, "");
++                String now = nowFigures == null ? e.getValue().dueTotal() : nowFigures.getOrDefault(personId, "");
++                lines.add(new Line(personId, e.getValue().name(), then, now));
++            }
++            ctx.json(lines);
++        }
++    }
++
++    private static LocalDate date(String raw, String field) {
++        if (raw == null || raw.isBlank()) {
++            return null;
++        }
++        try {
++            return LocalDate.parse(raw.trim());
++        } catch (DateTimeParseException e) {
++            throw new BadRequestResponse(field + " must be a date (YYYY-MM-DD)");
++        }
++    }
++
++    /** Each person's due-total in the latest snapshot taken leaving a date. */
++    private static Map<Long, String> taken(Connection c, String sheet, LocalDate date) throws SQLException {
++        Map<Long, String> out = new java.util.HashMap<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT person_id, due_total FROM person_snapshot WHERE sheet_id = ? AND snapshot_date = ? ORDER BY id")) {
++            ps.setString(1, sheet);
++            ps.setDate(2, Date.valueOf(date));
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    out.put(rs.getLong(1), rs.getString(2));
++                }
++            }
++        }
++        return out;
++    }
++}

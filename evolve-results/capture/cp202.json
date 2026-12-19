@@ -1,0 +1,64 @@
+{
+  "checkpoint": 202,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp202_snapshot-comparison",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Two snapshot dates can be compared: a from-date, a to-date and a button list, per person in list\norder, <name> <then> <now>: `then` is the due-total of the SNAPSHOT written when the sheet's today\nwas changed away from the from-date (empty when there is none), `now` is likewise the snapshot for\nthe to-date, or the person's due-total now when the to-date is blank. Each line is shown trimmed: an\nempty figure leaves no trailing space.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nTwo snapshot dates can be compared: a from-date, a to-date and a button list, per person in list\norder, <name> <then> <now>: `then` is the due-total of the SNAPSHOT written when the sheet's today\nwas changed away from the from-date (empty when there is none), `now` is likewise the snapshot for\nthe to-date, or the person's due-total now when the to-date is blank. Each line is shown trimmed: an\nempty figure leaves no trailing space.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "39cc3542bc22ee16ba0e1619110e290598a6afa7",
+  "reset_sha": "",
+  "preagent_sha": "baf31e90a78c0976ea8bdc0e0cb39fc2cbac816c",
+  "prev_sha": "baf31e90a78c0976ea8bdc0e0cb39fc2cbac816c",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.1171802,
+    "input_tokens": 64,
+    "output_tokens": 14238,
+    "cache_read_tokens": 1583421,
+    "cache_creation_tokens": 64435,
+    "num_turns": 31,
+    "duration_ms": 613993,
+    "duration_api_ms": 160115,
+    "model": "claude-opus-5-5",
+    "session_id": "8bd6eeed-c83e-4929-8763-a9629f9a3df8",
+    "stop_reason": "success",
+    "result_text": "I added the snapshot comparison, and `bin/e2e` now passes all 4 tests in the spec.\n\n**How it works**\n- The app was already saving each person's due-total whenever the sheet's today changed (the SNAPSHOT records). I added no new stored data.\n- **Server:** a new read-only endpoint, `GET /api/sheets/{id}/snapshots/compare?from=&to=`, in `SnapshotController.java`, registered in `Application`. For each person in list order it returns:\n  - `then`: their saved due-total for the from-date, empty if none was saved.\n  - `now`: their saved due-total for the to-date, or their due-total now when the to-date is blank.\n  - If today was moved away from the same date more than once, it uses the latest snapshot.\n  - A badly formed date is refused.\n- **Front end:** a new `SnapshotCompare.svelte` on the main screen, with the fields `snapshot-from` and `snapshot-to`, the `snapshot-compare` button, one `snapshot-line` per person and `snapshot-error`. Each line is the name and the two figures joined and trimmed, so a missing figure leaves no trailing space (\"Ada\" rather than \"Ada \").\n\n**A second fix you should know about:** \"snapshot comparison scenario 2\" never uses the comparison, but it failed on the existing consolidated grade-A due-total (1.50 shown, 0.00 expected). I took my change out and ran that test again: it failed at the same line, so the bug was there before me.\n- **Cause:** the per-grade breakdown only dropped people whose retirement date had already arrived. Elsewhere the app counts anyone with a retirement date set as retired straight away, and the person list shows them as retired.\n- **Fix:** in `SheetController.addBreakdown`, retired people are now left out as soon as a retirement date is set. A new helper, `PersonController.retired`, supports this.\n- **Effect:** this changes the consolidated per-grade totals whenever someone has a future retirement date, not just in this test.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.1171802,
+        "num_turns": 31,
+        "duration_ms": 613993,
+        "duration_api_ms": 160115,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp202.agent.jsonl",
+  "agent_diff_file": "cp202.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
