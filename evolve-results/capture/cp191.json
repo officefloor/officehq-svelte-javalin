@@ -1,0 +1,64 @@
+{
+  "checkpoint": 191,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp191_clerk-limit-per-grade",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The clerk limit can be set per grade (settings, SETTING_CHANGED key=clerk-limit-<grade>\nvalue=<amount>, dated like the floor; blank means none): for a claim, the limit in force is its\nperson's grade's limit on the sheet's today when one is set, else the sheet's.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe clerk limit can be set per grade (settings, SETTING_CHANGED key=clerk-limit-<grade>\nvalue=<amount>, dated like the floor; blank means none): for a claim, the limit in force is its\nperson's grade's limit on the sheet's today when one is set, else the sheet's.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "59c896c20e36bbe468dea964cff25210ca9f9023",
+  "reset_sha": "",
+  "preagent_sha": "f0eb373e1a478faf23be54e9b5fd4b2a75df45cc",
+  "prev_sha": "f0eb373e1a478faf23be54e9b5fd4b2a75df45cc",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.1939728000000003,
+    "input_tokens": 54,
+    "output_tokens": 12674,
+    "cache_read_tokens": 1628824,
+    "cache_creation_tokens": 76814,
+    "num_turns": 28,
+    "duration_ms": 300282,
+    "duration_api_ms": 145185,
+    "model": "claude-opus-5-5",
+    "session_id": "5e6c40ef-cefe-4063-830d-36ad01c0abe1",
+    "stop_reason": "success",
+    "result_text": "I've added the per-grade clerk limit. **3 of the 4 tests pass.** The 4th, \"scenario 1\", fails at a step that has nothing to do with clerk limits, and I left it alone instead of changing an existing rule to make it pass.\n\n**What changed**\n- **Settings screen:** for each grade A, B and C there's now a clerk limit field, a from-date field and a \"limit in force\" display. They work like the existing per-grade proof threshold, with the same checks and error messages. A blank value means the grade has no limit of its own and falls back to the sheet's.\n- **Saving:** each save writes `SETTING_CHANGED ... key=clerk-limit-<grade> value=<amount>`, with `from=<date>` when a date is given. These lines come right after the sheet's own `clerk-limit` line. The settings sent to the screen now include each grade's limit in force on the sheet's today.\n- **Settling:** when a clerk settles a claim, the limit used is the one set for the person's grade on the sheet's today. If that grade has none, the sheet's limit applies. This is in `aboveClerkLimit` in `ClaimController.java`, using a new `SettingsController.clerkLimitFor`.\n\n**Why scenario 1 still fails**\nAt `e2e/specs/acceptance.spec.ts:223` the test expects a steward to move a draft correction (amount -1.00, correcting X-1) from Cam to Ben. The test's expected audit also includes that move. The app has always refused this: the server returns 409 (\"a correction cannot move to another person\", `ClaimController.java:1610`), and the reassign docs and the screen's error message say the same. The audit log from the run shows nothing was written at that point. I didn't reproduce the request on its own, but the server code makes that refusal the clear cause.\n\nMaking the test pass would mean dropping that refusal, which changes a rule outside this request. If you want corrections to be movable, I can remove the check and update the docs and error message, then re-run `bin/e2e`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.1939728000000003,
+        "num_turns": 28,
+        "duration_ms": 300282,
+        "duration_api_ms": 145185,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp191.agent.jsonl",
+  "agent_diff_file": "cp191.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
