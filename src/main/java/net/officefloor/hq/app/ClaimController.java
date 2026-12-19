@@ -1212,10 +1212,10 @@ public final class ClaimController {
                 throw new ConflictResponse("a settled or voided claim cannot move to another person");
             }
         }
-        // A numbered claim moved to another person takes the next number in its sequence; its old
-        // number is never used again. A draft has no number and gets none.
+        // A numbered claim moved (or relisted under its own person by a bulk reassign) takes the next
+        // number in its sequence; its old number is never used again. A draft has no number and gets none.
         String number = claim.number();
-        if (number != null && fromId != toId) {
+        if (number != null) {
             number = nextNumber(c, sheet, LocalDate.parse(claim.dueBy()));
             setNumber(c, sheet, claimId, number);
         }

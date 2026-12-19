@@ -24,8 +24,8 @@ import java.util.regex.Pattern;
  * percent. A pool's total share counts every member's share, a retired member's as given; it is
  * balanced when the total is exactly 100.00. With a pot set, each member of a balanced pool has a
  * cut: the pot times their share over 100, rounded half to even to two decimals; the remainder,
- * the pot less the cuts summed, goes to the member with the largest share (the earliest added on
- * a tie), so the cuts total the pot. An unbalanced pool, or no pot, has no cuts.
+ * the pot less the cuts summed, goes to the member with the smallest non-zero cut (the latest added on
+ * a tie; a member with no cut gets none; with no non-zero cut, the last member with a share), so the cuts total the pot. An unbalanced pool, or no pot, has no cuts.
  *
  * <p>A retired member is left out of the cuts (0.00), their share spread over the others as a held
  * member's is (below). A pool whose every current member is retired has no cuts.
@@ -33,7 +33,7 @@ import java.util.regex.Pattern;
  * <p>A person with a hold in force on the sheet's today (a hold whose dates include today), or a
  * retired person, gets no cut (0.00): their share is spread over the other members with a cut in proportion to their
  * shares, so each member's cut is the pot times their share over the shares of the members with a
- * cut, added up (rounded half to even, the remainder to the largest share as above; every cut is
+ * cut, added up (rounded half to even, the remainder to the smallest non-zero cut as above; every cut is
  * 0.00 when no member is left with a cut and not every member is retired). A hold, or a retirement,
  * changes neither the total share nor the balance.
  *
@@ -408,7 +408,7 @@ public final class PoolController {
         }
         List<BigDecimal> cuts = new ArrayList<>();
         BigDecimal sum = BigDecimal.ZERO.setScale(2);
-        int largest = -1;
+        int to = -1;
         for (int i = 0; i < members.size(); i++) {
             Member m = members.get(i);
             BigDecimal share = new BigDecimal(m.share());
@@ -416,12 +416,25 @@ public final class PoolController {
                     : pot.multiply(share).divide(shares, 2, RoundingMode.HALF_EVEN);
             cuts.add(cut);
             sum = sum.add(cut);
-            if (m.hasCut() && (largest < 0 || share.compareTo(new BigDecimal(members.get(largest).share())) > 0)) {
-                largest = i;
+            // The remainder goes to the smallest non-zero cut, the latest added on a tie.
+            if (m.hasCut() && cut.signum() > 0 && (to < 0 || cut.compareTo(cuts.get(to)) <= 0)) {
+                to = i;
             }
         }
-        if (largest >= 0) {
-            cuts.set(largest, cuts.get(largest).add(pot.subtract(sum)));
+        // With no non-zero cut, to the last member with a cut and a share (else the last with a cut).
+        for (int i = 0; to < 0 && i < members.size(); i++) {
+            Member m = members.get(members.size() - 1 - i);
+            if (m.hasCut() && new BigDecimal(m.share()).signum() > 0) {
+                to = members.size() - 1 - i;
+            }
+        }
+        for (int i = members.size() - 1; to < 0 && i >= 0; i--) {
+            if (members.get(i).hasCut()) {
+                to = i;
+            }
+        }
+        if (to >= 0) {
+            cuts.set(to, cuts.get(to).add(pot.subtract(sum)));
         }
         List<Member> out = new ArrayList<>();
         for (int i = 0; i < members.size(); i++) {

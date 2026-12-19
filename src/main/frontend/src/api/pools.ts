@@ -125,7 +125,7 @@ function cutOf(pot: bigint, share: bigint, shares: bigint): bigint {
 /** The members' cuts of the pot, by member key (see memberKey), two decimals. A member with a cut is
  *  neither retired nor on hold (null when every current member is retired); each such member's cut is the pot times their share over the shares
  *  of the members with a cut, added up, rounded half to even (0.00 for the others), the remainder to
- *  the largest share (the earliest added on a tie), so they total the pot; every cut is 0.00 when no
+ *  the smallest non-zero cut (the latest added on a tie; with none, the last member with a share), so they total the pot; every cut is 0.00 when no
  *  member has one; a member whose dates do not include the sheet's today has none
  *  (no entry). Null when there is no pot or the pool is unbalanced. */
 export function cuts(pot: string | null, members: PoolMember[], state: MemberState): Map<string, string> | null {
@@ -135,11 +135,23 @@ export function cuts(pot: string | null, members: PoolMember[], state: MemberSta
   const hasCut = (m: PoolMember) => counts(m, state) && !state.retired(m) && !state.held(m);
   const shares = members.reduce((sum, m) => sum + (hasCut(m) ? hundredths(m.share) : 0n), 0n);
   const each = members.map((m) => (hasCut(m) && shares > 0n ? cutOf(p, hundredths(m.share), shares) : 0n));
-  let largest = -1;
-  members.forEach((m, i) => {
-    if (hasCut(m) && (largest < 0 || hundredths(m.share) > hundredths(members[largest].share))) largest = i;
+  // The remainder goes to the smallest non-zero cut (the latest added on a tie); with no non-zero
+  // cut, to the last member with a cut and a share (else the last member with a cut).
+  let to = -1;
+  each.forEach((c, i) => {
+    if (hasCut(members[i]) && c > 0n && (to < 0 || c <= each[to])) to = i;
   });
-  if (largest >= 0) each[largest] += p - each.reduce((a, b) => a + b, 0n);
+  if (to < 0) {
+    members.forEach((m, i) => {
+      if (hasCut(m) && hundredths(m.share) > 0n) to = i;
+    });
+  }
+  if (to < 0) {
+    members.forEach((m, i) => {
+      if (hasCut(m)) to = i;
+    });
+  }
+  if (to >= 0) each[to] += p - each.reduce((a, b) => a + b, 0n);
   // A member left out by their dates has no cut at all.
   return new Map(
     members.filter((m) => memberCurrent(m, state.today)).map((m) => [memberKey(m), money(each[members.indexOf(m)])]),
