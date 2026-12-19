@@ -1335,6 +1335,7 @@ public final class PersonController {
                 moveAliases(c, sheet, from, intoId);
                 movePatrons(c, sheet, fromId, intoId);
                 movePools(c, sheet, fromId, intoId);
+                CrewController.movePerson(c, sheet, fromId, intoId);
                 PlanController.movePlans(c, sheet, fromId, intoId);
                 movePeriodTotals(c, fromId, intoId);
                 moveStatements(c, sheet, fromId, intoId);
@@ -1728,6 +1729,7 @@ public final class PersonController {
     /** Removes the person and everything of theirs from the sheet. */
     private static void removePerson(Connection c, String sheet, long personId) throws SQLException {
         PlanController.removePlans(c, sheet, personId);
+        CrewController.removePerson(c, sheet, personId);
         for (String sql : List.of(
                 "DELETE FROM claim_log WHERE sheet_id = ? AND claim_id IN (SELECT id FROM claim WHERE person_id = ?)",
                 "DELETE FROM claim_comment WHERE sheet_id = ? AND claim_id IN (SELECT id FROM claim WHERE person_id = ?)",

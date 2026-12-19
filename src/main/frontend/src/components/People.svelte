@@ -14,6 +14,7 @@
   import Rates from './Rates.svelte';
   import Periods from './Periods.svelte';
   import Pools from './Pools.svelte';
+  import Crews from './Crews.svelte';
   import { personCutTotals, type Pool, type PoolMember } from '../api/pools';
   import Summary from './Summary.svelte';
   import ClassicSummary from './ClassicSummary.svelte';
@@ -950,6 +951,7 @@
 <Rates {rates} {people} late={lateTerms} onchange={(r) => (rates = r)} />
 <Periods {periods} {people} {rates} onchange={(ps) => (periods = ps)} />
 <Pools {people} bind:pools />
+<Crews {people} {personDue} />
 <Summary {people} {periods} {statuses} {tagDue} {monthDue} {gradeToday} {personDue}
   personActive={(p) => isActive(p, session.today)}
   periodDue={(pd) => periodDueCents(pd, people, rates, floor.dated, lateTerms)} />

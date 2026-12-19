@@ -135,6 +135,9 @@ public class Application {
             config.routes.get("/api/sheets/{id}/pools", PoolController::list);
             config.routes.post("/api/sheets/{id}/pools", Rollup.tracked(PoolController::add));
             config.routes.post("/api/sheets/{id}/pools/{poolId}/members", Rollup.tracked(PoolController::addMember));
+            config.routes.get("/api/sheets/{id}/crews", CrewController::list);
+            config.routes.post("/api/sheets/{id}/crews", Rollup.tracked(CrewController::add));
+            config.routes.post("/api/sheets/{id}/crews/{crewId}/members", Rollup.tracked(CrewController::addMember));
             config.routes.get("/api/sheets/{id}/plans", PlanController::list);
             config.routes.post("/api/sheets/{id}/people/{personId}/plans", Rollup.tracked(PlanController::add));
             config.routes.post("/api/sheets/{id}/plans/generate", Rollup.tracked(PlanController::generate));

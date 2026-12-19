@@ -31,7 +31,7 @@ public final class SheetCloneController {
      * POST /api/sheets/{id}/clone — a steward clones the sheet to another id, which must never have
      * been used. The clone gets this sheet's today, settings, roles, rates, holidays, void reasons,
      * templates and tags; its people (in list order) with their grades, terms, contacts, aliases,
-     * holds, retirements and patrons; its pools and their members; its periods (all open, with no
+     * holds, retirements and patrons; its pools and their members; its crews and their members; its periods (all open, with no
      * closed-period figures); and its claims with their status, frozen figures, dates, notes, tags,
      * logs and comments. Statements are not copied (nor the figures a statement bound). Each claim
      * that had a number takes the clone's next number, in the order the claims were opened (by the
@@ -215,6 +215,40 @@ public final class SheetCloneController {
                     ins.setBigDecimal(5, rs.getBigDecimal(4));
                     ins.setDate(6, rs.getDate(5));
                     ins.setDate(7, rs.getDate(6));
+                    ins.executeUpdate();
+                }
+            }
+        }
+
+        // Crews (with their leads), then their members.
+        Map<Long, Long> crews = new HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT id, name, lead_id FROM crew WHERE sheet_id = ? ORDER BY id");
+                PreparedStatement ins = c.prepareStatement("INSERT INTO crew (sheet_id, name, lead_id) VALUES (?, ?, ?)",
+                        java.sql.Statement.RETURN_GENERATED_KEYS)) {
+            ps.setString(1, from);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    ins.setString(1, to);
+                    ins.setString(2, rs.getString(2));
+                    ins.setLong(3, people.get(rs.getLong(3)));
+                    ins.executeUpdate();
+                    try (ResultSet keys = ins.getGeneratedKeys()) {
+                        keys.next();
+                        crews.put(rs.getLong(1), keys.getLong(1));
+                    }
+                }
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT crew_id, person_id FROM crew_member WHERE sheet_id = ? ORDER BY id");
+                PreparedStatement ins = c.prepareStatement(
+                        "INSERT INTO crew_member (sheet_id, crew_id, person_id) VALUES (?, ?, ?)")) {
+            ps.setString(1, from);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    ins.setString(1, to);
+                    ins.setLong(2, crews.get(rs.getLong(1)));
+                    ins.setLong(3, people.get(rs.getLong(2)));
                     ins.executeUpdate();
                 }
             }
