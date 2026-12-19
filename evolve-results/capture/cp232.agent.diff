@@ -1,0 +1,63 @@
+diff --git a/src/main/frontend/src/api/grades.ts b/src/main/frontend/src/api/grades.ts
+index 51a61739..ebb681ec 100644
+--- a/src/main/frontend/src/api/grades.ts
++++ b/src/main/frontend/src/api/grades.ts
+@@ -28,7 +28,8 @@ export function retireGrade(sheet: string, grade: Grade): Promise<GradeState[]>
+ }
+ 
+ /** Merge a grade into another (a steward only): everyone whose grade in force today is the merged
+- *  grade is given the other from the sheet's today. Answers how many people were moved. */
++ *  grade is given the other from the sheet's today, and every grade record of theirs on the merged
++ *  grade becomes the other (retroactive). Answers how many people were moved. */
+ export function mergeGrade(sheet: string, from: Grade, into: Grade): Promise<{ merged: number }> {
+   return postJson<{ merged: number }>(`${base(sheet)}/merge`, { from, into });
+ }
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index b48e2580..41a6c3e6 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -132,7 +132,8 @@ public class Application {
+             config.routes.get("/api/sheets/{id}/grades", GradeController::list);
+             config.routes.post("/api/sheets/{id}/grades", GradeController::add);
+             config.routes.post("/api/sheets/{id}/grades/retire", GradeController::retire);
+-            config.routes.post("/api/sheets/{id}/grades/merge", Rollup.tracked(GradeController::merge));
++            // A grade merge holds the rollup lock itself: each person it moves is written step by step.
++            config.routes.post("/api/sheets/{id}/grades/merge", GradeController::merge);
+             config.routes.get("/api/sheets/{id}/rates", RateController::list);
+             config.routes.post("/api/sheets/{id}/rates", Rollup.tracked(RateController::set));
+             config.routes.post("/api/sheets/{id}/import-rates", RateController::importRates);
+diff --git a/src/main/java/net/officefloor/hq/app/GradeController.java b/src/main/java/net/officefloor/hq/app/GradeController.java
+index 49ae8a00..ac741448 100644
+--- a/src/main/java/net/officefloor/hq/app/GradeController.java
++++ b/src/main/java/net/officefloor/hq/app/GradeController.java
+@@ -133,7 +133,9 @@ public final class GradeController {
+      * POST /api/sheets/{id}/grades/merge — a steward merges a grade into another: every person whose
+      * grade in force on the sheet's today is the merged grade is given the other from the sheet's today,
+      * in list order, exactly as the person form would (their version moves on; a PERSON_EDITED line
+-     * followed by their rollup lines). Refused when the grades are the same, either is not a grade, the
++     * followed by their rollup lines). The merge is retroactive: then every grade record of theirs on the
++     * merged grade becomes the other grade, whatever its from-date, followed by their rollup lines for that
++     * step. Frozen figures and figures bound by a statement are unchanged. Refused when the grades are the same, either is not a grade, the
+      * grade merged into is retired, or the user is not a steward. Holds the sheet's rollup lock while
+      * it runs.
+      */
+@@ -185,7 +187,18 @@ public final class GradeController {
+                         PersonController.Person saved = PersonController.person(c, sheet, personId);
+                         lines.add("PERSON_EDITED sheet=" + sheet + " by=" + user + " name=" + saved.name()
+                                 + " grade=" + saved.grade());
+-                        lines.addAll(Rollup.lines(sheet, user, before, Rollup.snapshot(c, sheet)));
++                        Rollup.Snapshot moved = Rollup.snapshot(c, sheet);
++                        lines.addAll(Rollup.lines(sheet, user, before, moved));
++                        // retroactive: every grade record of theirs on the merged grade becomes the other
++                        try (PreparedStatement ps = c.prepareStatement(
++                                "UPDATE person_grade SET grade = ? WHERE sheet_id = ? AND person_id = ? AND grade = ?")) {
++                            ps.setString(1, into);
++                            ps.setString(2, sheet);
++                            ps.setLong(3, personId);
++                            ps.setString(4, from);
++                            ps.executeUpdate();
++                        }
++                        lines.addAll(Rollup.lines(sheet, user, moved, Rollup.snapshot(c, sheet)));
+                         merged++;
+                     }
+                     c.commit();

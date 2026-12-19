@@ -1,0 +1,68 @@
+{
+  "checkpoint": 232,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp232_grade-merge-retroactive",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    225
+  ],
+  "replaced_tests": [
+    "cp225_grade-merge.spec.ts::grade merge"
+  ],
+  "request": {
+    "spec": "A grade merge is now retroactive: for every person it moves, every grade record of theirs on the\nmerged grade becomes the other grade, so all their claims, whatever their date, use the other\ngrade's rates (and its terms and thresholds) from then on. Frozen figures and figures bound by a\nstatement are unchanged.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA grade merge is now retroactive: for every person it moves, every grade record of theirs on the\nmerged grade becomes the other grade, so all their claims, whatever their date, use the other\ngrade's rates (and its terms and thresholds) from then on. Frozen figures and figures bound by a\nstatement are unchanged.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "c87c4624fcbdde002810f7a3255512b94d3980cf",
+  "reset_sha": "",
+  "preagent_sha": "d73b5b5392a5d9fbc03c38475eb9f6188aafb94e",
+  "prev_sha": "d73b5b5392a5d9fbc03c38475eb9f6188aafb94e",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6109262000000001,
+    "input_tokens": 22,
+    "output_tokens": 2462,
+    "cache_read_tokens": 462081,
+    "cache_creation_tokens": 5626,
+    "num_turns": 10,
+    "duration_ms": 184821,
+    "duration_api_ms": 87179,
+    "model": "claude-opus-5-5",
+    "session_id": "e1d7ebb3-ed39-47d7-bcb3-c03a44cc5fa0",
+    "stop_reason": "success",
+    "result_text": "A grade merge now changes a person's grade for all their claims, not just from today on, and all 4 tests in `bin/e2e` pass.\n\n**What changed:**\n- **The merge itself** (`GradeController.merge`): first each person whose grade today is the merged grade gets the other grade from today, as before. Then every grade record of theirs on the merged grade is switched to the other grade, whatever its date, so all their claims use the other grade's rates, terms and thresholds. Each of the two steps writes its own ROLLUP/TOTALS lines, in the order the spec expects.\n- **Duplicate audit lines** (`Application.java`): the merge route was also wrapped in the general rollup tracker (`Rollup.tracked`). That wrapper wrote a second, repeated ROLLUP/TOTALS pair after the merge's own lines, which broke the audit check. The merge already takes the sheet's rollup lock itself, so I registered it without the wrapper, the same way bulk grade is set up.\n- I updated the doc comments on the merge and on the front end's `mergeGrade` call to say it is retroactive.\n\n**Frozen and statement-bound figures:** I didn't add any code for these. The change only edits a person's grade records, and the existing figure calculation keeps frozen and statement-bound amounts as they were. The tests pass with that, but I didn't check this case separately.\n\n**People not moved:** a person whose grade today isn't the merged grade is left alone, even if they had that grade at some earlier date.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6109262000000001,
+        "num_turns": 10,
+        "duration_ms": 184821,
+        "duration_api_ms": 87179,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp232.agent.jsonl",
+  "agent_diff_file": "cp232.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
