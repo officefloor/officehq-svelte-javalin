@@ -1,0 +1,116 @@
+diff --git a/src/main/frontend/src/components/Crews.svelte b/src/main/frontend/src/components/Crews.svelte
+index 4ca4b9a5..0645d0ab 100644
+--- a/src/main/frontend/src/components/Crews.svelte
++++ b/src/main/frontend/src/components/Crews.svelte
+@@ -6,11 +6,15 @@
+   import { money } from '../api/claims';
+   import type { Person } from '../api/people';
+ 
+-  let { people, personDue }: { people: Person[]; personDue: (p: Person) => number | null } = $props();
++  let { people, personDue, crews = $bindable([]) }: {
++    people: Person[];
++    personDue: (p: Person) => number | null;
++    /** The sheet's crews as last read; bindable so the header can total the crews a person leads. */
++    crews?: Crew[];
++  } = $props();
+ 
+   const sheet = session.sheet;
+ 
+-  let crews = $state<Crew[]>([]);
+   let name = $state('');
+   let lead = $state('');
+   let formError = $state('');
+diff --git a/src/main/frontend/src/components/Header.svelte b/src/main/frontend/src/components/Header.svelte
+index f4b9a43e..46cd2091 100644
+--- a/src/main/frontend/src/components/Header.svelte
++++ b/src/main/frontend/src/components/Header.svelte
+@@ -3,7 +3,7 @@
+   import { money, type ClaimStatus } from '../api/claims';
+   import { dueText } from '../api/rates';
+ 
+-  let { peopleCount, statuses, dueTotal, overdueTotal, mine }: {
++  let { peopleCount, statuses, dueTotal, overdueTotal, mine, myCrewDue }: {
+     /** Everyone on the sheet, retired people included. */
+     peopleCount: number;
+     /** The claims per status, as the summary counts them. */
+@@ -15,6 +15,8 @@
+     /** The signed-in user's own person's figures in cents (due null for n/a); null when no person
+      *  on the sheet has the user's name or alias. */
+     mine: { due: number | null; overdue: number } | null;
++    /** The due-totals of the crews the user's own person leads, added up, in cents; null when they lead none. */
++    myCrewDue: number | null;
+   } = $props();
+ </script>
+ 
+@@ -27,6 +29,7 @@
+   <span>Overdue <span data-testid="header-overdue-total">{fig(money(overdueTotal))}</span></span>
+   <span>My due <span data-testid="my-due-total">{fig(mine ? dueText(mine.due) : '')}</span></span>
+   <span>My overdue <span data-testid="my-overdue-total">{fig(mine ? money(mine.overdue) : '')}</span></span>
++  <span>My crews due <span data-testid="my-crew-due-total">{fig(myCrewDue === null ? '' : money(myCrewDue))}</span></span>
+ </header>
+ 
+ <style>
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 3b81e589..e215b9aa 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -15,6 +15,7 @@
+   import Periods from './Periods.svelte';
+   import Pools from './Pools.svelte';
+   import Crews from './Crews.svelte';
++  import { crewDueCents, type Crew } from '../api/crews';
+   import { personCutTotals, type Pool, type PoolMember } from '../api/pools';
+   import Summary from './Summary.svelte';
+   import ClassicSummary from './ClassicSummary.svelte';
+@@ -137,12 +138,29 @@
+ 
+   // The person on the sheet who has the signed-in user's name, or an alias equal to it, as names are
+   // compared (trimmed, ignoring case); with their due-total and overdue-total. null for no such person.
+-  let mine = $derived.by(() => {
++  let minePerson = $derived.by(() => {
+     const key = session.user.trim().toLowerCase();
+     if (key === '') return null;
+-    const p = people.find((x) => x.name.trim().toLowerCase() === key)
+-      ?? people.find((x) => x.aliases.some((a) => a.trim().toLowerCase() === key));
+-    return p ? { due: personDue(p), overdue: personOverdue(p).total } : null;
++    return people.find((x) => x.name.trim().toLowerCase() === key)
++      ?? people.find((x) => x.aliases.some((a) => a.trim().toLowerCase() === key))
++      ?? null;
++  });
++  let mine = $derived(minePerson ? { due: personDue(minePerson), overdue: personOverdue(minePerson).total } : null);
++
++  // The sheet's crews, as the crews section last read them.
++  let crews = $state<Crew[]>([]);
++
++  // The due-totals of the crews the signed-in user's person leads, added up; null when they lead none.
++  let myCrewDue = $derived.by(() => {
++    const p = minePerson;
++    if (!p) return null;
++    const led = crews.filter((c) => c.leadId === p.id);
++    if (led.length === 0) return null;
++    const due = (id: number) => {
++      const x = people.find((q) => q.id === id);
++      return x ? personDue(x) : null;
++    };
++    return led.reduce((sum, c) => sum + crewDueCents(c, due), 0);
+   });
+ 
+   // Every claim on the sheet, retired people's included, counted per status.
+@@ -940,7 +958,7 @@
+   }
+ </script>
+ 
+-<Header peopleCount={people.length} {statuses} {dueTotal} overdueTotal={overdueAll.total} {mine} />
++<Header peopleCount={people.length} {statuses} {dueTotal} overdueTotal={overdueAll.total} {mine} {myCrewDue} />
+ <!-- As of a date, the consolidated figures are the sheet's own and its descendants', each as it stood at the end of that date. -->
+ {#if session.asOf}
+   <Consolidated peopleCount={descendants.peopleCount} dueTotal={descendants.dueTotal} overdueTotal={descendants.overdueTotal} />
+@@ -951,7 +969,7 @@
+ <Rates {rates} {people} late={lateTerms} onchange={(r) => (rates = r)} />
+ <Periods {periods} {people} {rates} onchange={(ps) => (periods = ps)} />
+ <Pools {people} bind:pools />
+-<Crews {people} {personDue} />
++<Crews {people} {personDue} bind:crews />
+ <Summary {people} {periods} {statuses} {tagDue} {monthDue} {gradeToday} {personDue}
+   personActive={(p) => isActive(p, session.today)}
+   periodDue={(pd) => periodDueCents(pd, people, rates, floor.dated, lateTerms)} />
