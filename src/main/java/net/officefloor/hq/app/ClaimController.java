@@ -523,13 +523,14 @@ public final class ClaimController {
         return null;
     }
     /**
-     * A new claim's terms, in business days: the first of the person's own terms, the terms of their
+     * A new claim's terms, in business days: the first of the person's own terms in force on its date
+     * (their latest dated terms on or before it, else their undated ones), the terms of their
      * grade in force on its date, the sheet's terms (each as in force on that date). Its due-by is the
      * terms-th business day after its date (see {@link HolidayController#businessDaysAfter}); the terms
      * are kept with the claim, so the due-by is worked out again when a holiday is added.
      */
     private static int termsFor(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
-        Integer own = PersonController.terms(c, sheet, personId);
+        Integer own = PersonController.termsOn(c, sheet, personId, date);
         if (own != null) {
             return own;
         }

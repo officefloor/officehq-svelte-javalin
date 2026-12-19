@@ -342,7 +342,7 @@
     try {
       const saved = await updatePerson(sheet, p.id, p.version, {
         name: p.name, grade: chosen, terms: p.terms === null ? '' : String(p.terms),
-        contact: p.contact ?? '', tags: personTags(p).join(', '), gradeFrom: '',
+        contact: p.contact ?? '', tags: personTags(p).join(', '), gradeFrom: '', termsFrom: '',
       });
       people = people.map((x) => (x.id === saved.id ? saved : x));
       delete inlineGrades[p.id];
@@ -532,6 +532,8 @@
   let gradeFrom = $state('');
   /** The person's own terms in days; blank for none. */
   let terms = $state('');
+  /** The date an edit records the terms from; blank for from the beginning of time. */
+  let termsFrom = $state('');
   /** The person's contact; blank for none. */
   let contact = $state('');
   /** The person's tags, comma separated; blank for none. */
@@ -882,6 +884,7 @@
     name = p.name;
     grade = gradeToday(p);
     gradeFrom = '';
+    termsFrom = '';
     terms = p.terms === null ? '' : String(p.terms);
     contact = p.contact ?? '';
     personTagsText = personTags(p).join(', ');
@@ -893,6 +896,7 @@
     name = '';
     grade = 'A';
     gradeFrom = '';
+    termsFrom = '';
     terms = '';
     contact = '';
     personTagsText = '';
@@ -917,6 +921,10 @@
       refuse('The grade\'s from-date must be a date (YYYY-MM-DD).');
       return;
     }
+    if (editingId !== null && termsFrom.trim() && !DATE.test(termsFrom.trim())) {
+      refuse('The terms\' from-date must be a date (YYYY-MM-DD).');
+      return;
+    }
     if (terms.trim() && !/^\d+$/.test(terms.trim())) {
       refuse('The terms must be a whole number of days, 0 or more.');
       return;
@@ -927,7 +935,7 @@
         const added = await addPerson(sheet, { name: name.trim(), grade, terms: terms.trim(), contact: contact.trim(), tags: personTagsText.trim() });
         people = [...people, added];
       } else {
-        const saved = await updatePerson(sheet, editingId, editingVersion, { name: name.trim(), grade, terms: terms.trim(), contact: contact.trim(), tags: personTagsText.trim(), gradeFrom: gradeFrom.trim() });
+        const saved = await updatePerson(sheet, editingId, editingVersion, { name: name.trim(), grade, terms: terms.trim(), contact: contact.trim(), tags: personTagsText.trim(), gradeFrom: gradeFrom.trim(), termsFrom: termsFrom.trim() });
         people = people.map((p) => (p.id === saved.id ? saved : p));
       }
       reset();
@@ -1089,6 +1097,10 @@
       <label>
         Grade from
         <input type="date" data-testid="person-form-grade-from" bind:value={gradeFrom} />
+      </label>
+      <label>
+        Terms from
+        <input type="date" data-testid="person-form-terms-from" bind:value={termsFrom} />
       </label>
     {/if}
     <button type="submit" data-testid="person-form-submit" disabled={saving}>

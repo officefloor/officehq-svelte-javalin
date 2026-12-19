@@ -68,8 +68,8 @@ export interface Person {
   patrons: number[];
   /** The users watching the person, in the order they started watching. */
   watchers: string[];
-  /** The person's own terms in business days (they fix a new claim's due-by ahead of their grade's and the
-   *  sheet's); null for none. */
+  /** The person's own terms in force on the sheet's today, in business days (those in force on a
+   *  claim's date fix its due-by ahead of their grade's and the sheet's); null for none. */
   terms: number | null;
   /** The person's contact (trimmed and lower-cased); null for none. */
   contact: string | null;
@@ -137,6 +137,9 @@ export interface PersonInput {
  *  left as the row showed it with `gradeFrom` blank. */
 export interface PersonEdit extends PersonInput {
   gradeFrom: string;
+  /** The date the terms are recorded from, keeping those already recorded; blank: the terms are the
+   *  person's from the beginning of time (unless left as the row showed them). */
+  termsFrom: string;
 }
 
 function base(sheet: string): string {

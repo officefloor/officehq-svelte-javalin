@@ -155,6 +155,8 @@ public final class SheetCloneController {
             for (String sql : List.of(
                     "INSERT INTO person_grade (sheet_id, person_id, grade, from_date) "
                             + "SELECT ?, ?, grade, from_date FROM person_grade WHERE sheet_id = ? AND person_id = ? ORDER BY id",
+                    "INSERT INTO person_terms (sheet_id, person_id, from_date, terms) "
+                            + "SELECT ?, ?, from_date, terms FROM person_terms WHERE sheet_id = ? AND person_id = ? ORDER BY id",
                     "INSERT INTO person_alias (sheet_id, person_id, alias) "
                             + "SELECT ?, ?, alias FROM person_alias WHERE sheet_id = ? AND person_id = ? ORDER BY id",
                     "INSERT INTO person_hold (sheet_id, person_id, from_date, to_date) "
