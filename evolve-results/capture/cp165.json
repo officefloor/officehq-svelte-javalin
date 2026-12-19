@@ -1,0 +1,64 @@
+{
+  "checkpoint": 165,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp165_escalate",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The sheet gains an escalation gap (settings, a number of days, blank means off, not dated;\nSETTING_CHANGED key=escalate-after value=<days>). Reminding a claim whose previous reminder was at\nleast that many days before the sheet's today escalates it: ESCALATE naming the claim is written\nafter the REMIND line, once per claim ever.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe sheet gains an escalation gap (settings, a number of days, blank means off, not dated;\nSETTING_CHANGED key=escalate-after value=<days>). Reminding a claim whose previous reminder was at\nleast that many days before the sheet's today escalates it: ESCALATE naming the claim is written\nafter the REMIND line, once per claim ever.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "0faa98c1360de974de25a514bb0a1e52ce5d031f",
+  "reset_sha": "",
+  "preagent_sha": "e4cf963d3418188dcb97931b6c1b68057e1c0c37",
+  "prev_sha": "e4cf963d3418188dcb97931b6c1b68057e1c0c37",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7947954,
+    "input_tokens": 42,
+    "output_tokens": 9253,
+    "cache_read_tokens": 894997,
+    "cache_creation_tokens": 53821,
+    "num_turns": 22,
+    "duration_ms": 244041,
+    "duration_api_ms": 106325,
+    "model": "claude-opus-5-5",
+    "session_id": "fb5d1bfd-8184-4eb0-a2dc-bd4b912f4464",
+    "stop_reason": "success",
+    "result_text": "The escalation gap is in, and `bin/e2e` passes all four tests: the escalate test and the three other scenarios.\n\n**How it works**\n- **Setting:** the Settings panel has a new \"Escalation gap\" field (`setting-escalate-after`), with the value in force shown next to it (`setting-escalate-after-current`). It takes a whole number of days or blank for off, and it isn't dated. Saving it writes `SETTING_CHANGED \u2026 key=escalate-after value=<days>` (blank value when turned off). Anything that isn't a whole number is refused with `settings-error`, both on screen and by the server.\n- **Escalation:** when a claim is reminded, the app checks the date of its previous reminder. If the gap is set and that reminder was at least that many days before the sheet's today, an `ESCALATE` line naming the claim is written straight after the `REMIND` line. A claim is escalated at most once ever. A claim that has never been reminded doesn't escalate on its first reminder, and a refused remind still writes nothing.\n\n**Changes**\n- `V91__escalate_after.sql` adds `sheet.escalate_after` and a `claim.escalated` flag.\n- `SettingsController` saves, checks, records and returns the setting.\n- `ClaimController.remind` reads the previous reminder date and the flag while holding a lock on the claim row, so two reminds at once can't both escalate it.\n- `api/settings.ts` and `Settings.svelte` carry the new field.\n\nOne thing I added beyond the request: copying a sheet (`SheetCloneController`) brings along the new sheet setting and each claim's escalated flag. The copy of claims in `PersonController` also brings the flag. Without this, a copied claim that had already been escalated could escalate a second time.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7947954,
+        "num_turns": 22,
+        "duration_ms": 244041,
+        "duration_api_ms": 106325,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp165.agent.jsonl",
+  "agent_diff_file": "cp165.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
