@@ -50,6 +50,8 @@ public final class ClaimController {
      * The comments are the claim's comments, oldest first, each as {@code <user> on <date>: <text>} (see {@link #addComment}).
      * The edited-by is the user who last edited the claim (its form or its row's amount entry); null when never
      * edited. Like its opener, that user may not settle or approve it.
+     * Held is whether the claim is held (see {@link #hold}): an OPEN or PENDING held claim not bound by a
+     * statement counts in no live total, as a held person's claims do.
      * The settle batch is the number of the bulk settle that settled it (or made it PENDING); null
      * when it was settled one at a time, or never settled (see {@link #bulkSettle}).
      * The lines are the claim's lines, in the order added, each as {@code <label> <qty> x <unit>} (see
@@ -62,7 +64,7 @@ public final class ClaimController {
             String correctsDate, String dueBy, List<String> log, String deferredUntil, boolean deferred, int proofs, String splitFrom,
             String lockedBy, boolean lateEntry, String remindedOn, int grace, String ref, String tags, String voidReason,
             List<String> comments, String editedBy, Integer settleBatch, List<String> lines, long added, String reviewOn,
-            boolean waived, int photoProofs) {
+            boolean waived, int photoProofs, boolean held) {
 
         /**
          * The claim with the grace days given: those in force on its date for the grade its person
@@ -71,7 +73,7 @@ public final class ClaimController {
         Claim withGrace(int days) {
             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
                     statedDue, corrects, correctsDate, dueBy, log, deferredUntil, deferred, proofs, splitFrom,
-                    lockedBy, lateEntry, remindedOn, days, ref, tags, voidReason, comments, editedBy, settleBatch, lines, added, reviewOn, waived, photoProofs);
+                    lockedBy, lateEntry, remindedOn, days, ref, tags, voidReason, comments, editedBy, settleBatch, lines, added, reviewOn, waived, photoProofs, held);
         }
 
         /** The day the claim's lateness counts from: its due-by plus its grace days. */
@@ -1095,6 +1097,44 @@ public final class ClaimController {
     }
 
     /**
+     * POST /api/sheets/{id}/claims/{claimId}/hold — toggles an OPEN or PENDING claim's hold: a claim not
+     * held is held (CLAIM_HELD), a held one released (CLAIM_RELEASED). While held, the claim counts in
+     * no live total, as a held person's claims do, unless a statement binds it (its bound figure stays
+     * in). Refused (409), writing nothing, for a claim in any other status.
+     */
+    public static void hold(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = SheetController.sheetId(ctx);
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                requireClaim(c, sheet, claimId);
+                // The guard is in the UPDATE itself; the row stays locked until the commit.
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE claim SET held = NOT held WHERE id = ? AND sheet_id = ? AND status IN ('OPEN', 'PENDING')")) {
+                    ps.setLong(1, claimId);
+                    ps.setString(2, sheet);
+                    if (ps.executeUpdate() == 0) {
+                        throw new ConflictResponse("only an open or pending claim can be held or released");
+                    }
+                }
+                Claim claim = requireClaim(c, sheet, claimId);
+                String person = requirePerson(c, sheet, claim.personId());
+                Audit.record(auditLine(claim.held() ? "CLAIM_HELD" : "CLAIM_RELEASED", sheet, user, person,
+                        new BigDecimal(claim.amount()), LocalDate.parse(claim.date()), claim.number(), ""));
+                c.commit();
+                ctx.json(claim);
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(true);
+            }
+        }
+    }
+
+    /**
      * POST /api/sheets/{id}/claims/{claimId}/waive — a steward waives an OPEN or PENDING claim's late
      * charge: CLAIM_WAIVED is written and the claim bears no late charge from then on, whatever its
      * overdue state. Refused, writing nothing: by anyone but a steward (403); a claim in any other
@@ -1257,7 +1297,7 @@ public final class ClaimController {
                 // Worked out as an open claim bound by no statement, so today's figures and late charge count.
                 Claim open = new Claim(before.id(), before.personId(), before.amount(), before.date(), before.note(),
                         "OPEN", before.number(), null, before.openedBy(), false, null, before.corrects(),
-                        before.correctsDate(), before.dueBy(), before.log(), before.deferredUntil(), false, before.proofs(), before.splitFrom(), before.lockedBy(), before.lateEntry(), before.remindedOn(), before.grace(), before.ref(), before.tags(), before.voidReason(), before.comments(), before.editedBy(), before.settleBatch(), before.lines(), before.added(), before.reviewOn(), before.waived(), before.photoProofs());
+                        before.correctsDate(), before.dueBy(), before.log(), before.deferredUntil(), false, before.proofs(), before.splitFrom(), before.lockedBy(), before.lateEntry(), before.remindedOn(), before.grace(), before.ref(), before.tags(), before.voidReason(), before.comments(), before.editedBy(), before.settleBatch(), before.lines(), before.added(), before.reviewOn(), before.waived(), before.photoProofs(), before.held());
                 BigDecimal due = StatementController.due(open, StatementController.ratesByGrade(c, sheet),
                         PersonController.grades(c, sheet, before.personId()),
                         SettingsController.floor(c, sheet), StatementController.late(c, sheet));
@@ -2236,7 +2276,7 @@ public final class ClaimController {
         // Worked out as the claim is before it is settled, so its late charge counts.
         Claim open = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), asStatus,
                 claim.number(), null, claim.openedBy(), claim.stated(), claim.statedDue(), claim.corrects(),
-                claim.correctsDate(), claim.dueBy(), claim.log(), claim.deferredUntil(), claim.deferred(), claim.proofs(), claim.splitFrom(), claim.lockedBy(), claim.lateEntry(), claim.remindedOn(), claim.grace(), claim.ref(), claim.tags(), claim.voidReason(), claim.comments(), claim.editedBy(), claim.settleBatch(), claim.lines(), claim.added(), claim.reviewOn(), claim.waived(), claim.photoProofs());
+                claim.correctsDate(), claim.dueBy(), claim.log(), claim.deferredUntil(), claim.deferred(), claim.proofs(), claim.splitFrom(), claim.lockedBy(), claim.lateEntry(), claim.remindedOn(), claim.grace(), claim.ref(), claim.tags(), claim.voidReason(), claim.comments(), claim.editedBy(), claim.settleBatch(), claim.lines(), claim.added(), claim.reviewOn(), claim.waived(), claim.photoProofs(), claim.held());
         return StatementController.due(open, StatementController.ratesByGrade(c, sheet),
                 PersonController.grades(c, sheet, claim.personId()),
                 SettingsController.floor(c, sheet), StatementController.late(c, sheet));
@@ -2262,7 +2302,7 @@ public final class ClaimController {
                 "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, "
                         + "(SELECT k.claim_date FROM claim k WHERE k.sheet_id = claim.sheet_id AND k.person_id = claim.person_id "
                         + "AND k.claim_number = claim.corrects), deferred_until, "
-                        + "(deferred_until IS NOT NULL AND deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by, late_entry, reminded_on, ext_ref, tags, void_reason, edited_by, settle_batch, added_seq, review_on, waived, photo_proofs "
+                        + "(deferred_until IS NOT NULL AND deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by, late_entry, reminded_on, ext_ref, tags, void_reason, edited_by, settle_batch, added_seq, review_on, waived, photo_proofs, held "
                         + "FROM claim WHERE id = ? AND sheet_id = ?")) {
             ps.setLong(1, claimId);
             ps.setString(2, sheet);
@@ -2334,7 +2374,7 @@ public final class ClaimController {
                 rs.getInt(17), rs.getString(18), rs.getString(19), rs.getBoolean(20),
                 rs.getDate(21) == null ? null : rs.getDate(21).toLocalDate().toString(), 0, rs.getString(22), rs.getString(23), rs.getString(24), comments, rs.getString(25),
                 (Integer) rs.getObject(26), lines, rs.getLong(27),
-                rs.getDate(28) == null ? null : rs.getDate(28).toLocalDate().toString(), rs.getBoolean(29), rs.getInt(30));
+                rs.getDate(28) == null ? null : rs.getDate(28).toLocalDate().toString(), rs.getBoolean(29), rs.getInt(30), rs.getBoolean(31));
     }
 
     /** Every claim on the sheet by person id, each person's newest first. */
@@ -2344,7 +2384,7 @@ public final class ClaimController {
                 "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, "
                         + "(SELECT k.claim_date FROM claim k WHERE k.sheet_id = claim.sheet_id AND k.person_id = claim.person_id "
                         + "AND k.claim_number = claim.corrects), deferred_until, "
-                        + "(deferred_until IS NOT NULL AND deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by, late_entry, reminded_on, ext_ref, tags, void_reason, edited_by, settle_batch, added_seq, review_on, waived, photo_proofs "
+                        + "(deferred_until IS NOT NULL AND deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by, late_entry, reminded_on, ext_ref, tags, void_reason, edited_by, settle_batch, added_seq, review_on, waived, photo_proofs, held "
                         + "FROM claim WHERE sheet_id = ? ORDER BY list_order DESC, id DESC")) {
             ps.setString(1, sheet);
             Map<Long, List<String>> logs = logs(c, sheet, null);

@@ -10,7 +10,7 @@
   import { HttpError } from '../api/http';
   import { getClaimTimeline } from '../api/audit';
   import {
-    AMOUNT, CLAIM_AMOUNT, addClaim, deferClaim, remindClaim, waiveClaim, deferred, dueBy, overdue, reviewLate, changeClaimStatus, redateClaim, resettleClaim, splitClaim, addClaimProof, PROOF_KINDS, type ProofKind, addClaimComment, addClaimLine, updateClaim, lockClaim, unlockClaim, lockedBy, refTaken, tagList, type Claim, type ClaimAction,
+    AMOUNT, CLAIM_AMOUNT, addClaim, deferClaim, remindClaim, waiveClaim, holdClaim, deferred, dueBy, overdue, reviewLate, changeClaimStatus, redateClaim, resettleClaim, splitClaim, addClaimProof, PROOF_KINDS, type ProofKind, addClaimComment, addClaimLine, updateClaim, lockClaim, unlockClaim, lockedBy, refTaken, tagList, type Claim, type ClaimAction,
   } from '../api/claims';
   import { claimDueCents, dueText, type Rates } from '../api/rates';
   import { reassignClaim, type GradeFrom, type Person } from '../api/people';
@@ -211,6 +211,23 @@
           : e instanceof HttpError && e.status === 403
           ? 'Your role may not remind a claim on this sheet.'
           : 'Could not remind this claim.',
+      };
+    }
+  }
+
+  // The server decides whether the claim may be held or released (only an OPEN or PENDING claim),
+  // as for a status change.
+  async function toggleHold(c: Claim): Promise<void> {
+    actionError = null;
+    try {
+      const saved = await holdClaim(session.sheet, c.id);
+      onchange(claims.map((x) => (x.id === saved.id ? saved : x)));
+    } catch (e) {
+      actionError = {
+        id: c.id,
+        message: e instanceof HttpError && e.status === 409
+          ? 'Only an open or pending claim can be held or released.'
+          : 'Could not hold or release this claim.',
       };
     }
   }
@@ -768,6 +785,8 @@
         <button type="button" data-testid="claim-remind" onclick={() => remind(c)}>Remind</button>
         <span>waived <span data-testid="claim-waived">{c.waived ? 'yes' : 'no'}</span></span>
         <button type="button" data-testid="claim-waive" onclick={() => waive(c)}>Waive late charge</button>
+        <span>held <span data-testid="claim-held">{c.held ? 'yes' : 'no'}</span></span>
+        <button type="button" data-testid="claim-hold" onclick={() => toggleHold(c)}>{c.held ? 'Release' : 'Hold'}</button>
         <input type="date" data-testid="claim-date-new" aria-label="New date"
           bind:value={() => redateDates[c.id] ?? '', (v) => { redateDates[c.id] = v; if (actionError?.id === c.id) actionError = null; }} />
         <button type="button" data-testid="claim-redate" onclick={() => redate(c)}>Re-date</button>

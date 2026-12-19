@@ -128,7 +128,7 @@ export function personPeriodDueCents(period: Period, person: Person, rates: Rate
     const c = now.get(then.id)!;
     const holds = isOpen(c) ? person.holds : [];
     const retiredFrom = isOpen(c) ? person.retiredFrom : null;
-    if (!counts(then) || liveClaims({ ...person, holds, retiredFrom, claims: [then] }, late.today).length === 0) continue;
+    if (!counts(then) || liveClaims({ ...person, holds, retiredFrom, claims: [{ ...then, held: isOpen(c) && c.held }] }, late.today).length === 0) continue;
     // the figure counted is the claim's due as shown now
     sum += claimDueCents(c, rates, person.grades, floor, late) ?? 0;
   }
@@ -155,7 +155,7 @@ export function personPeriodCarriedCents(period: Period, periods: Period[], pers
     const then = { ...c, status };
     const holds = isOpen(c) ? person.holds : [];
     const retiredFrom = isOpen(c) ? person.retiredFrom : null;
-    if (!counts(then) || liveClaims({ ...person, holds, retiredFrom, claims: [then] }, late.today).length === 0) continue;
+    if (!counts(then) || liveClaims({ ...person, holds, retiredFrom, claims: [{ ...then, held: isOpen(c) && c.held }] }, late.today).length === 0) continue;
     sum += claimDueCents(c, rates, person.grades, floor, late) ?? 0;
   }
   return sum;

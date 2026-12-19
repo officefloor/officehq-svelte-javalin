@@ -1108,7 +1108,7 @@ public final class PersonController {
     }
 
     /** Whether a claim of a person counts in the live totals: OPEN, PENDING and SETTLED claims do, but an
-     *  OPEN or PENDING claim dated within one of the person's holds does not, unless a statement binds it,
+     *  OPEN or PENDING claim that is held, or dated within one of the person's holds, does not, unless a statement binds it,
      *  and a deferred claim does not at all. */
     static boolean countsLive(ClaimController.Claim claim, List<Hold> holds, boolean retired) {
         if (claim.deferred()) {
@@ -1120,7 +1120,7 @@ public final class PersonController {
         if (!claim.status().equals("OPEN") && !claim.status().equals("PENDING")) {
             return false;
         }
-        return claim.stated() || (!retired && holds.stream().noneMatch(h -> h.covers(claim.date())));
+        return claim.stated() || (!retired && !claim.held() && holds.stream().noneMatch(h -> h.covers(claim.date())));
     }
 
     /**
@@ -1882,10 +1882,10 @@ public final class PersonController {
         for (long claimId : claimIds) {
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, status, settled_due, opened_by, "
-                            + "due_by, deferred_until, proofs, photo_proofs, late_entry, reminded_on, escalated, review_on, waived, tags, void_reason, edited_by, terms, "
+                            + "due_by, deferred_until, proofs, photo_proofs, late_entry, reminded_on, escalated, review_on, waived, held, tags, void_reason, edited_by, terms, "
                             + "stated, stated_due) "
                             + "SELECT ?, ?, amount, claim_date, note, status, settled_due, opened_by, "
-                            + "due_by, deferred_until, proofs, photo_proofs, late_entry, reminded_on, escalated, review_on, waived, tags, void_reason, edited_by, terms, "
+                            + "due_by, deferred_until, proofs, photo_proofs, late_entry, reminded_on, escalated, review_on, waived, held, tags, void_reason, edited_by, terms, "
                             + "stated, stated_due "
                             + "FROM claim WHERE id = ? AND sheet_id = ?",
                     Statement.RETURN_GENERATED_KEYS)) {
