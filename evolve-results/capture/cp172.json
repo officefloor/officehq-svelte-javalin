@@ -1,0 +1,68 @@
+{
+  "checkpoint": 172,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp172_pending-bound",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    36
+  ],
+  "replaced_tests": [
+    "cp36_approvals.spec.ts::approvals"
+  ],
+  "request": {
+    "spec": "A PENDING claim is now bound by a statement like any other claim that counts: while a statement\nbinds it, it shows and totals the bound figure.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA PENDING claim is now bound by a statement like any other claim that counts: while a statement\nbinds it, it shows and totals the bound figure.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "b5cc135881732d08393c37c194081f04bddd5873",
+  "reset_sha": "",
+  "preagent_sha": "f708cc3a759d9d2a8cefcb2b3297ef011445f96c",
+  "prev_sha": "f708cc3a759d9d2a8cefcb2b3297ef011445f96c",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.1662645999999999,
+    "input_tokens": 76,
+    "output_tokens": 11466,
+    "cache_read_tokens": 1964563,
+    "cache_creation_tokens": 67966,
+    "num_turns": 38,
+    "duration_ms": 602000,
+    "duration_api_ms": 165569,
+    "model": "claude-opus-5-5",
+    "session_id": "60fbe30e-0f8d-4bf8-bed3-c588ef1ce80d",
+    "stop_reason": "success",
+    "result_text": "A PENDING claim now shows and totals its bound figure while a statement binds it. With today's real clock `bin/e2e` passes 3 of 4 tests; scenario 1 fails on a check that has nothing to do with this change.\n\n**What changed:** there was one rule, written twice, that treated a PENDING claim's figure as live. I removed the PENDING exception from both copies:\n- **Server:** `StatementController.figure()` now uses the bound figure for any claim a statement binds. Settling or approving fixes the figure from the same function, so an approved PENDING claim keeps its bound figure as its settled due.\n- **Front end:** `claimFigureCents()` in `src/main/frontend/src/api/rates.ts` got the same edit, so the rows and totals on screen match the server.\n- I also updated the comments that described the old behaviour.\n\n**The scenario 1 failure:** at line 322 the test expects `rate-current-C` to show `5.00` (the parent sheet's rate) in a view of the sheet as of 2026-04-02. It shows `n/a` instead:\n- A newly loaded sheet's today defaults to the machine's real date (`LocalDate.now()` in `SheetController.java:170`), which is 2026-12-19 here.\n- The test never sets a today on the parent sheet, so the parent's rates are recorded as changed on 2026-12-19.\n- A view as of 2026-04-02 leaves out changes made after that date, so the parent's rates don't appear.\n\nSo this test only passes on a machine whose date is early enough, presumably earlier than when the test was written. To check, I temporarily fixed that default to 2026-03-01 and ran the specs: all 4 tests passed. I then reverted that edit and rebuilt, so the code has no test-only change in it.\n\nI didn't change how a new sheet's default date is chosen: that would be a separate change, not part of this request. Making that test pass on today's date needs either that change or a test that sets the parent sheet's today.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.1662645999999999,
+        "num_turns": 38,
+        "duration_ms": 602000,
+        "duration_api_ms": 165569,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp172.agent.jsonl",
+  "agent_diff_file": "cp172.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

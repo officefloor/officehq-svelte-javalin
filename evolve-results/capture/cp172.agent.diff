@@ -1,0 +1,63 @@
+diff --git a/src/main/frontend/src/api/rates.ts b/src/main/frontend/src/api/rates.ts
+index 313791d3..81bd63f7 100644
+--- a/src/main/frontend/src/api/rates.ts
++++ b/src/main/frontend/src/api/rates.ts
+@@ -194,12 +194,12 @@ export function personRateOn(rates: Rates, grades: GradeFrom[], date: string): s
+ }
+ 
+ /** A claim's figure in cents: the figure fixed when it was settled, or else the figure its person's
+- *  last statement bound it to (unless it is PENDING: then it is live), or else (live) its rate figure: its
++ *  last statement bound it to (OPEN or PENDING alike), or else (live) its rate figure: its
+  *  amount times the rate in force on its date (among those that apply to it, see ratesForClaim) of the grade its person has in force on its date (no floor:
+  *  the floor is applied last, see claimDueCents); null when it has none. */
+ export function claimFigureCents(c: Claim, rates: Rates, grades: GradeFrom[], late: Late): number | null {
+   if (c.settledDue !== null) return cents(c.settledDue);
+-  if (c.stated && c.status !== 'PENDING') return c.statedDue === null ? null : cents(c.statedDue);
++  if (c.stated) return c.statedDue === null ? null : cents(c.statedDue);
+   return dueCents(cents(c.amount), personRateOn(ratesForClaim(rates, c.added), grades, c.date), rounding(c, late));
+ }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 45ebeb15..214f52cc 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -902,7 +902,7 @@ public final class ClaimController {
+         // A voided claim keeps its number; numbers are never reused.
+         String extra = "";
+         if (before.status().equals("SETTLED")) {
+-            // A pending claim's live figure is frozen on approval; an open one's as it would be settled.
++            // A claim's figure (its bound one while a statement binds it) is frozen on approval or settle.
+             BigDecimal due = fixDue(c, sheet, claimId, approving ? "PENDING" : "OPEN");
+             extra = " due=" + (due == null ? "n/a" : due.toPlainString());
+         }
+@@ -2149,7 +2149,7 @@ public final class ClaimController {
+ 
+     /**
+      * The due a claim would have fixed if it were settled now (see fixDue) from the status given
+-     * (OPEN: bound by a statement; PENDING: live), with its late charge as it is today on top; null
++     * (bound by a statement while one binds it, whether OPEN or PENDING), with its late charge as it is today on top; null
+      * when it has none.
+      */
+     private static BigDecimal dueNow(Connection c, String sheet, long claimId, String asStatus)
+diff --git a/src/main/java/net/officefloor/hq/app/StatementController.java b/src/main/java/net/officefloor/hq/app/StatementController.java
+index ce95dabf..2d4eb7d7 100644
+--- a/src/main/java/net/officefloor/hq/app/StatementController.java
++++ b/src/main/java/net/officefloor/hq/app/StatementController.java
+@@ -413,7 +413,7 @@ public final class StatementController {
+     }
+ 
+     /**
+-     * The figure a claim has now: its settled due, else (unless PENDING) its bound figure, else its rate figure
++     * The figure a claim has now: its settled due, else its bound figure, else its rate figure
+      * from the rates that apply to it (see {@link #forClaim}) (no floor: the floor is applied last, see {@link #due}) (null: n/a). A rate figure rounds by the sheet's policy
+      * date (see {@link #rounding}).
+      */
+@@ -421,7 +421,7 @@ public final class StatementController {
+         if (claim.settledDue() != null) {
+             return new BigDecimal(claim.settledDue());
+         }
+-        if (claim.stated() && !claim.status().equals("PENDING")) { // a pending claim's figure is live
++        if (claim.stated()) {
+             return claim.statedDue() == null ? null : new BigDecimal(claim.statedDue());
+         }
+         return ClaimController.due(new BigDecimal(claim.amount()),
