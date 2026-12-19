@@ -11,6 +11,8 @@ export interface Plan {
   day: number | null;
   end: string;
   generated: number;
+  /** The descendant sheet the plan's claims are made on (for the person of the same name), or null for its own person. */
+  sheet: string | null;
   /** The first five plan dates after the sheet's today and on or before the end, comma and space separated. */
   nextDates: string;
   /** Whether the plan is paused now. */
@@ -30,6 +32,8 @@ export interface PlanInput {
   every: string;
   day: string;
   end: string;
+  /** One of the sheet's descendants to make the claims on; blank for the plan's own person. */
+  sheet: string;
 }
 
 function base(sheet: string): string {
@@ -41,8 +45,8 @@ export function listPlans(sheet: string): Promise<Plan[]> {
   return getJson<Plan[]>(`${base(sheet)}/plans`);
 }
 
-/** Add a plan to a person; answers the sheet's plans. A bad amount, date or interval, or an end
- *  before the start, is refused (400). */
+/** Add a plan to a person; answers the sheet's plans. A bad amount, date or interval, an end
+ *  before the start, or a sheet that is not a descendant, is refused (400). */
 export function addPlan(sheet: string, personId: number, input: PlanInput): Promise<Plan[]> {
   return postJson<Plan[]>(`${base(sheet)}/people/${personId}/plans`, input);
 }

@@ -20,6 +20,7 @@
   let every = $state('');
   let day = $state('');
   let end = $state('');
+  let targetSheet = $state('');
   let error = $state('');
   let saving = $state(false);
   /** The refusal of the last pause or resume, by plan id. */
@@ -64,7 +65,7 @@
     event.preventDefault();
     if (saving) return;
     error = '';
-    const input = { amount: amount.trim(), start: start.trim(), every: every.trim(), day: day.trim(), end: end.trim() };
+    const input = { amount: amount.trim(), start: start.trim(), every: every.trim(), day: day.trim(), end: end.trim(), sheet: targetSheet.trim() };
     if (!AMOUNT.test(input.amount)) {
       error = 'The amount must be a number of 0.00 or more, with up to two decimals.';
       return;
@@ -98,6 +99,7 @@
       every = '';
       day = '';
       end = '';
+      targetSheet = '';
     } catch {
       error = 'Could not add this plan.';
     } finally {
@@ -118,6 +120,7 @@
           every <span data-testid="plan-every">{pl.every}</span> days
         {/if}
         to <span data-testid="plan-end">{pl.end}</span>,
+        {#if pl.sheet}on sheet <span data-testid="plan-sheet">{pl.sheet}</span>,{/if}
         made <span data-testid="plan-generated">{pl.generated}</span>;
         next <span data-testid="plan-next-dates">{pl.nextDates}</span>;
         paused <span data-testid="plan-paused">{pl.paused ? 'yes' : 'no'}</span>
@@ -167,6 +170,10 @@
     <label>
       End
       <input type="date" data-testid="plan-form-end" bind:value={end} />
+    </label>
+    <label>
+      On sheet (a descendant, optional)
+      <input data-testid="plan-form-sheet" bind:value={targetSheet} />
     </label>
     <button type="submit" data-testid="plan-form-submit" disabled={saving}>Add plan</button>
     {#if error}<p data-testid="plan-error" role="alert">{error}</p>{/if}
