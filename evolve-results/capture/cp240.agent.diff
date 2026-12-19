@@ -1,0 +1,156 @@
+diff --git a/src/main/frontend/src/api/claims.ts b/src/main/frontend/src/api/claims.ts
+index d0eed654..43c77f99 100644
+--- a/src/main/frontend/src/api/claims.ts
++++ b/src/main/frontend/src/api/claims.ts
+@@ -60,8 +60,10 @@ export interface Claim {
+   held: boolean;
+   /** The user a steward assigned the claim's review to; null when none. It stays once the claim is reviewed. */
+   reviewAssignee: string | null;
+-  /** The people the claim is shared with, in the order shared: each holder's part of its due is
+-   *  the due times their share divided by 100 (see sharePartsCents); its own person keeps the rest. */
++  /** The people the claim is shared with, in the order shared: each holder's part is the amount
++   *  times their share over 100 times their own grade's rate on its date over 100 (a SETTLED claim's
++   *  parts frozen as its due times the share over 100; see sharePartsCents); its own person keeps the
++   *  due less the parts. */
+   shares: ClaimShare[];
+   /** The grace days in force on its date for the grade its person has in force on its date (0 for
+    *  none): it is overdue only once its due-by plus them is before the sheet's today. */
+diff --git a/src/main/frontend/src/api/rates.ts b/src/main/frontend/src/api/rates.ts
+index 907ade90..3011329e 100644
+--- a/src/main/frontend/src/api/rates.ts
++++ b/src/main/frontend/src/api/rates.ts
+@@ -246,9 +246,32 @@ export function sharePartCents(dueCents: number, share: string): number {
+   return q % 2 === 0 ? q : q + 1;
+ }
+ 
++/** The rate percent of a holder's own grade in force on a claim's date, among the rates that apply
++ *  to the claim (see ratesForClaim); undefined when none. */
++export function holderRateOn(c: Claim, rates: Rates, holderGrades: GradeFrom[]): string | undefined {
++  return personRateOn(ratesForClaim(rates, c.added), holderGrades, c.date);
++}
++
++/** A holder's part of an unsettled shared claim in cents: the claim's amount times the share divided
++ *  by 100, times the holder's rate divided by 100, rounded as the claim's figure rounds (see
++ *  rounding); 0 when the holder's grade has no rate. */
++export function holderPartCents(c: Claim, share: string, pct: string | undefined, late: Late): number {
++  if (pct === undefined) return 0;
++  // cents × hundredths × hundredths = 1/10^8 of a cent; BigInt keeps it exact.
++  const signed = BigInt(cents(c.amount)) * BigInt(cents(share)) * BigInt(cents(pct));
++  const scaled = signed < 0n ? -signed : signed;
++  const q = scaled / 100_000_000n;
++  const r = scaled % 100_000_000n;
++  const up = r > 50_000_000n || (r === 50_000_000n && (rounding(c, late) === 'half-up' || q % 2n === 1n));
++  const rounded = Number(up ? q + 1n : q);
++  return signed < 0n ? -rounded : rounded;
++}
++
+ /** What shared claims move, per person id: the due (cents) and its settled and open parts, and how
+  *  many parts they hold. Of each claim that counts for its own person (`claims`: their claims that
+- *  count, as liveClaims) and has a due, each holder gains their part and the claim's own person loses it. */
++ *  count, as liveClaims) and has a due, each holder gains their part (see holderPartCents; a SETTLED
++ *  claim keeps its frozen parts, see sharePartCents) and the claim's own person loses it. A part from a
++ *  grade with no rate is not held. */
+ export interface ShareParts {
+   due: number;
+   settled: number;
+@@ -258,6 +281,7 @@ export interface ShareParts {
+ export function sharePartsCents(people: { id: number; grades: GradeFrom[]; claims: Claim[] }[], rates: Rates,
+   floor: DatedValue[], late: Late): Map<number, ShareParts> {
+   const out = new Map<number, ShareParts>();
++  const gradesOf = new Map(people.map((p) => [p.id, p.grades]));
+   const at = (id: number) => {
+     let x = out.get(id);
+     if (!x) out.set(id, (x = { due: 0, settled: 0, open: 0, held: 0 }));
+@@ -269,12 +293,20 @@ export function sharePartsCents(people: { id: number; grades: GradeFrom[]; claim
+       const due = claimDueCents(c, rates, p.grades, floor, late);
+       if (due === null) continue;
+       for (const s of c.shares) {
+-        const part = sharePartCents(due, s.share);
++        let part: number;
++        let rated = true;
++        if (c.status === 'SETTLED') {
++          part = sharePartCents(due, s.share);
++        } else {
++          const pct = holderRateOn(c, rates, gradesOf.get(s.personId) ?? []);
++          rated = pct !== undefined;
++          part = holderPartCents(c, s.share, pct, late);
++        }
+         const holder = at(s.personId);
+         const own = at(p.id);
+         holder.due += part;
+         own.due -= part;
+-        holder.held += 1;
++        if (rated) holder.held += 1;
+         if (c.status === 'SETTLED') {
+           holder.settled += part;
+           own.settled -= part;
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index edac3cbe..3cdd9db8 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -195,9 +195,10 @@ public final class Rollup {
+ 
+     /**
+      * Each person's change from the claims shared on the sheet, by person id: their due (cents), the
+-     * part of it from SETTLED claims (cents), and how many parts they hold. A claim that counts for its own person and has
+-     * a due gives each holder the due times their share divided by 100, rounded half to even, and its
+-     * own person loses that part (as the front end's sharePartsCents).
++     * part of it from SETTLED claims (cents), and how many parts they hold (a part from a grade with no rate is
++     * not held). A claim that counts for its own person and has a due gives each holder their part (see
++     * {@link #holderPartCents}; a SETTLED claim keeps its frozen parts, see {@link #partCents}) and its own
++     * person loses that part (as the front end's sharePartsCents).
+      */
+     static Map<Long, long[]> shareParts(Map<Long, List<ClaimController.Claim>> claims,
+             Map<Long, List<PersonController.GradeFrom>> grades, Map<String, List<StatementController.Rate>> rates,
+@@ -218,12 +219,22 @@ public final class Rollup {
+                 boolean settledClaim = claim.status().equals("SETTLED");
+                 long dueCents = toCents(figure);
+                 for (ClaimController.Share share : claim.shares()) {
+-                    long p = partCents(dueCents, share.share());
++                    long p;
++                    boolean rated = true;
++                    if (settledClaim) {
++                        p = partCents(dueCents, share.share());
++                    } else {
++                        BigDecimal rate = holderRate(claim, rates, grades.getOrDefault(share.personId(), List.of()));
++                        rated = rate != null;
++                        p = rated ? holderPartCents(claim, share.share(), rate, late) : 0;
++                    }
+                     long[] holder = out.computeIfAbsent(share.personId(), k -> new long[3]);
+                     long[] own = out.computeIfAbsent(owner, k -> new long[3]);
+                     holder[0] += p;
+                     own[0] -= p;
+-                    holder[2] += 1;
++                    if (rated) {
++                        holder[2] += 1;
++                    }
+                     if (settledClaim) {
+                         holder[1] += p;
+                         own[1] -= p;
+@@ -234,7 +245,25 @@ public final class Rollup {
+         return out;
+     }
+ 
+-    /** A holder's part of a due in cents: the due times the share (percent, two decimals) divided by 100, rounded half to even. */
++    /** The rate of the holder's own grade in force on the claim's date, among those that apply to the claim (null: none). */
++    static BigDecimal holderRate(ClaimController.Claim claim, Map<String, List<StatementController.Rate>> rates,
++            List<PersonController.GradeFrom> holderGrades) {
++        LocalDate date = LocalDate.parse(claim.date());
++        return StatementController.rateOn(
++                StatementController.forClaim(StatementController.ratesFor(rates, holderGrades, date), claim.added()), date);
++    }
++
++    /**
++     * A holder's part of an unsettled shared claim in cents: the claim's amount times the share divided by 100,
++     * times the holder's rate divided by 100, rounded as the claim's figure rounds (as the front end's holderPartCents).
++     */
++    static long holderPartCents(ClaimController.Claim claim, String share, BigDecimal rate, StatementController.Late late) {
++        return new BigDecimal(claim.amount()).multiply(new BigDecimal(share)).multiply(rate)
++                .divide(BigDecimal.valueOf(10_000), 2, StatementController.rounding(claim, late))
++                .movePointRight(2).longValueExact();
++    }
++
++    /** A settled claim's frozen holder part in cents: the due times the share (percent, two decimals) divided by 100, rounded half to even. */
+     static long partCents(long dueCents, String share) {
+         return BigDecimal.valueOf(dueCents).multiply(new BigDecimal(share)).movePointLeft(2)
+                 .setScale(0, java.math.RoundingMode.HALF_EVEN).longValueExact();
