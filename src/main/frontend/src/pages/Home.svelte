@@ -10,6 +10,7 @@
   import Settings from '../components/Settings.svelte';
   import Delegations from '../components/Delegations.svelte';
   import Holidays from '../components/Holidays.svelte';
+  import Grades from '../components/Grades.svelte';
   import VoidReasons from '../components/VoidReasons.svelte';
   import Notes from '../components/Notes.svelte';
   import Templates from '../components/Templates.svelte';
@@ -31,6 +32,7 @@
       <SheetToday />
       <Settings />
       <Delegations />
+      <Grades />
       <Holidays />
       <VoidReasons />
       <Notes />

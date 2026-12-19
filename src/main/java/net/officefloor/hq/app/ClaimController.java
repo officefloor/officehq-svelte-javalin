@@ -303,6 +303,7 @@ public final class ClaimController {
                     if (personId == null) {
                         personBody = PersonController.valid(new PersonController.PersonBody(personBody.name(),
                                 SettingsController.defaultGrade(c, sheet), null, null, null));
+                        GradeController.requireActive(c, sheet, personBody.grade());
                         PersonController.requireFreeInTree(c, sheet, List.of(personBody.name()), null);
                         try (PreparedStatement ps = c.prepareStatement(
                                 "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)",

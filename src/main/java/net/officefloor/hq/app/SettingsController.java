@@ -1390,6 +1390,7 @@ public final class SettingsController {
     /** The grade a new person takes when none is given (quick-add, an imported line's blank grade): A unless set. */
     static String defaultGrade(Connection c, String sheet) throws SQLException {
         String v = recordedDefaultGrade(c, sheet);
-        return v == null ? "A" : v;
+        // a retired default grade cannot be chosen for a new person: A applies instead
+        return v == null || v.isEmpty() || GradeController.isRetired(c, sheet, v) ? "A" : v;
     }
 }

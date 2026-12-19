@@ -128,6 +128,8 @@ public final class SheetCloneController {
                         + "SELECT ?, grade, pct, from_date, to_date, version, after_added FROM rate WHERE sheet_id = ?",
                 "INSERT INTO rate_version (sheet_id, grade, from_date, version, pct, to_date, after_added) "
                         + "SELECT ?, grade, from_date, version, pct, to_date, after_added FROM rate_version WHERE sheet_id = ?",
+                "INSERT INTO retired_grade (sheet_id, grade) "
+                        + "SELECT ?, grade FROM retired_grade WHERE sheet_id = ?",
                 "INSERT INTO holiday (sheet_id, holiday_date) "
                         + "SELECT ?, holiday_date FROM holiday WHERE sheet_id = ?",
                 "INSERT INTO void_reason (sheet_id, reason, seq) "

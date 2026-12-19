@@ -118,6 +118,7 @@ public final class PersonController {
         PersonBody body = valid(ctx.bodyAsClass(PersonBody.class));
         try (Connection c = Database.dataSource().getConnection()) {
             LocalDate today = SheetController.today(c, sheet); // refuses a sheet that was never loaded
+            GradeController.requireActive(c, sheet, body.grade());
             requireUniqueName(c, sheet, body.name(), null);
             requireFreeInTree(c, sheet, List.of(body.name()), null);
             String contact = contactOf(body);
@@ -283,6 +284,7 @@ public final class PersonController {
                 for (PersonBody b : bodies) {
                     Long id = personNamed(c, sheet, b.name());
                     if (id == null) {
+                        GradeController.requireActive(c, sheet, b.grade());
                         requireUniqueName(c, sheet, b.name(), null);
                         requireFreeInTree(c, sheet, List.of(b.name()), null);
                         requireUniqueContact(c, sheet, contactOf(b), null);
@@ -293,6 +295,10 @@ public final class PersonController {
                         throw new ConflictResponse("the person " + b.name() + " is repeated in the paste");
                     }
                     Person current = person(c, sheet, id);
+                    // as the edit form with a blank from-date: keeping a retired grade is not a choice of it
+                    if (!b.grade().equals(current.grade())) {
+                        GradeController.requireActive(c, sheet, b.grade());
+                    }
                     // as the edit form: a person who clashes is refused every edit
                     List<String> own = new ArrayList<>();
                     own.add(current.name());
@@ -479,6 +485,10 @@ public final class PersonController {
             ps.setLong(6, personId);
             ps.setString(7, sheet);
             ps.setLong(8, body.version());
+            // a retired grade cannot be chosen; leaving it as the row showed it, with no from-date, is not a choice of it
+            if (gradeFrom != null || !body.grade().equals(current.grade())) {
+                GradeController.requireActive(c, sheet, body.grade());
+            }
             requireUniqueName(c, sheet, body.name(), personId);
             // a person who clashes is refused every edit until it leaves them clashing with nobody
             List<String> names = new ArrayList<>();
@@ -585,7 +595,13 @@ public final class PersonController {
                         }
                     }
                 }
+                boolean retiredGrade = GradeController.isRetired(c, sheet, grade);
                 for (long personId : ordered) {
+                    // a retired grade cannot be chosen: a person is refused it unless, with no from-date,
+                    // it is the one they keep
+                    if (retiredGrade && (from != null || !grade.equals(person(c, sheet, personId).grade()))) {
+                        continue;
+                    }
                     c.setAutoCommit(false);
                     try {
                         Rollup.Snapshot before = Rollup.snapshot(c, sheet);

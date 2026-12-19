@@ -129,6 +129,8 @@ public class Application {
             config.routes.post("/api/sheets/{id}/bulk-grade", PersonController::bulkGrade);
             config.routes.post("/api/sheets/{id}/bulk-retire", PersonController::bulkRetire);
             config.routes.post("/api/sheets/{id}/import-people", PersonController::importPeople);
+            config.routes.get("/api/sheets/{id}/grades", GradeController::list);
+            config.routes.post("/api/sheets/{id}/grades/retire", GradeController::retire);
             config.routes.get("/api/sheets/{id}/rates", RateController::list);
             config.routes.post("/api/sheets/{id}/rates", Rollup.tracked(RateController::set));
             config.routes.post("/api/sheets/{id}/import-rates", RateController::importRates);
