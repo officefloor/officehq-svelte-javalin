@@ -166,6 +166,45 @@ public final class ClaimController {
         }
     }
 
+    /**
+     * Adds a DRAFT claim of the amount, dated the date, with an empty note and no reference or tags,
+     * to the person, by every rule of the claim form; the audit lines it makes are added to
+     * {@code lines}, to be written once the caller commits. Refused (an {@link HttpResponseException},
+     * writing nothing) as the claim form would refuse it.
+     */
+    static void addDraft(Connection c, String sheet, String user, long personId, BigDecimal amount,
+            LocalDate date, List<String> lines) throws SQLException {
+        ClaimBody body = new ClaimBody(amount.toPlainString(), date.toString(), "", "", "", "");
+        String personName = requirePerson(c, sheet, personId);
+        PersonController.requireNotRetiredOn(c, sheet, personId, date);
+        int terms = termsFor(c, sheet, personId, date);
+        LocalDate dueBy = HolidayController.businessDaysAfter(c, sheet, date, terms);
+        PeriodController.requireOpenOn(c, sheet, dueBy);
+        requireCorrects(c, sheet, personId, amount, body);
+        boolean lateEntry = PeriodController.softClosedOn(c, sheet, dueBy);
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, due_by, late_entry, terms) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                Statement.RETURN_GENERATED_KEYS)) {
+            ps.setString(1, sheet);
+            ps.setLong(2, personId);
+            ps.setBigDecimal(3, amount);
+            ps.setDate(4, Date.valueOf(date));
+            ps.setString(5, "");
+            ps.setDate(6, Date.valueOf(dueBy));
+            ps.setBoolean(7, lateEntry);
+            ps.setInt(8, terms);
+            ps.executeUpdate();
+            try (ResultSet keys = ps.getGeneratedKeys()) {
+                keys.next();
+                logStatus(c, sheet, user, keys.getLong(1));
+            }
+        }
+        lines.add(auditLine("CLAIM_ADDED", sheet, user, personName, amount, date, null, ""));
+        if (lateEntry) {
+            lines.add(auditLine("LATE_ENTRY", sheet, user, personName, amount, date, null, ""));
+        }
+    }
+
     /** The request body of a quick-add: a person's name and a claim's amount. */
     public record QuickAddBody(String name, String amount) {
     }

@@ -1,0 +1,40 @@
+import { getJson, postJson } from './http';
+
+/** A person's plan: an amount (two decimals), a start date, every N days and an end date; generated
+ *  is how many claims it has made so far. */
+export interface Plan {
+  id: number;
+  personId: number;
+  amount: string;
+  start: string;
+  every: number;
+  end: string;
+  generated: number;
+}
+
+export interface PlanInput {
+  amount: string;
+  start: string;
+  every: string;
+  end: string;
+}
+
+function base(sheet: string): string {
+  return `/api/sheets/${encodeURIComponent(sheet)}`;
+}
+
+/** The sheet's plans, in the order they were added. */
+export function listPlans(sheet: string): Promise<Plan[]> {
+  return getJson<Plan[]>(`${base(sheet)}/plans`);
+}
+
+/** Add a plan to a person; answers the sheet's plans. A bad amount, date or interval, or an end
+ *  before the start, is refused (400). */
+export function addPlan(sheet: string, personId: number, input: PlanInput): Promise<Plan[]> {
+  return postJson<Plan[]>(`${base(sheet)}/people/${personId}/plans`, input);
+}
+
+/** Make the DRAFT claims every plan is due by the sheet's today: how many were made. */
+export function generatePlans(sheet: string): Promise<{ made: number }> {
+  return postJson<{ made: number }>(`${base(sheet)}/plans/generate`, {});
+}

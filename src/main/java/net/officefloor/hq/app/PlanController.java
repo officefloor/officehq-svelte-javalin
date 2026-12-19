@@ -1,0 +1,233 @@
+package net.officefloor.hq.app;
+
+import io.javalin.http.BadRequestResponse;
+import io.javalin.http.Context;
+import io.javalin.http.HttpResponseException;
+import io.javalin.http.NotFoundResponse;
+import java.math.BigDecimal;
+import java.sql.Connection;
+import java.sql.Date;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.regex.Pattern;
+
+/**
+ * A person's plans: an amount (up to two decimals, not below zero), a start date, every N days (a
+ * whole number, at least 1) and an end date (not before the start). Generating makes, for every plan
+ * on the sheet in the order they were added, a DRAFT claim with the plan's amount for every plan date
+ * (the start, then every N days) up to the end and the sheet's today that it has made none for yet,
+ * dated that day with an empty note, by the claim form's rules: a date the form refuses is skipped,
+ * and tried again by the next generate.
+ */
+public final class PlanController {
+
+    private static final Pattern AMOUNT = Pattern.compile("\\d+(\\.\\d{1,2})?");
+    private static final Pattern EVERY = Pattern.compile("\\d+");
+
+    private PlanController() {
+    }
+
+    /** A plan as the front end sees it; generated is how many claims it has made so far. */
+    public record Plan(long id, long personId, String amount, String start, int every, String end, int generated) {
+    }
+
+    /** The request body of an add. */
+    public record PlanBody(String amount, String start, String every, String end) {
+    }
+
+    /** How a generate went: how many claims it made. */
+    public record Generated(int made) {
+    }
+
+    /** GET /api/sheets/{id}/plans — the sheet's plans, in the order they were added. */
+    public static void list(Context ctx) throws SQLException {
+        SheetController.user(ctx);
+        String sheet = SheetController.sheetId(ctx);
+        try (Connection c = SheetController.reading(ctx, sheet)) {
+            ctx.json(plans(c, sheet));
+        }
+    }
+
+    /**
+     * POST /api/sheets/{id}/people/{personId}/plans — add a plan to a person. Refused (400), writing
+     * nothing: an amount that is not a number of 0.00 or more with up to two decimals; a start or end
+     * that is not a date; an every that is not a whole number of at least 1; an end before the start.
+     * Refused (404) for a person not on the sheet. Answers the sheet's plans.
+     */
+    public static void add(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = SheetController.sheetId(ctx);
+        long personId = ctx.pathParamAsClass("personId", Long.class).get();
+        PlanBody body = ctx.bodyAsClass(PlanBody.class);
+        if (body == null) {
+            throw new BadRequestResponse("fill in the plan");
+        }
+        String rawAmount = body.amount() == null ? "" : body.amount().trim();
+        if (!AMOUNT.matcher(rawAmount).matches()) {
+            throw new BadRequestResponse("the amount must be a number of 0.00 or more with up to two decimals");
+        }
+        BigDecimal amount = new BigDecimal(rawAmount).setScale(2);
+        LocalDate start = date(body.start(), "start");
+        LocalDate end = date(body.end(), "end");
+        String rawEvery = body.every() == null ? "" : body.every().trim();
+        if (!EVERY.matcher(rawEvery).matches() || rawEvery.length() > 6 || Integer.parseInt(rawEvery) < 1) {
+            throw new BadRequestResponse("every must be a whole number of days, at least 1");
+        }
+        int every = Integer.parseInt(rawEvery);
+        if (end.isBefore(start)) {
+            throw new BadRequestResponse("a plan cannot end before it starts");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            String name = personName(c, sheet, personId);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO plan (sheet_id, person_id, amount, start_date, every_days, end_date) VALUES (?, ?, ?, ?, ?, ?)")) {
+                ps.setString(1, sheet);
+                ps.setLong(2, personId);
+                ps.setBigDecimal(3, amount);
+                ps.setDate(4, Date.valueOf(start));
+                ps.setInt(5, every);
+                ps.setDate(6, Date.valueOf(end));
+                ps.executeUpdate();
+            }
+            Audit.record("PLAN_ADDED sheet=" + sheet + " by=" + user + " name=" + name
+                    + " amount=" + amount.toPlainString() + " start=" + start + " every=" + every + " end=" + end);
+            ctx.status(201).json(plans(c, sheet));
+        }
+    }
+
+    /**
+     * POST /api/sheets/{id}/plans/generate — make the plans' claims due by the sheet's today (see the
+     * class comment). One change: written in one transaction, its audit lines once it commits.
+     */
+    public static void generate(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = SheetController.sheetId(ctx);
+        List<String> lines = new ArrayList<>();
+        int made = 0;
+        try (Connection c = Database.dataSource().getConnection()) {
+            LocalDate today = SheetController.today(c, sheet);
+            List<Plan> plans = plans(c, sheet);
+            c.setAutoCommit(false);
+            try {
+                for (Plan plan : plans) {
+                    Set<LocalDate> done = madeDates(c, plan.id());
+                    LocalDate last = LocalDate.parse(plan.end());
+                    if (today.isBefore(last)) {
+                        last = today;
+                    }
+                    BigDecimal amount = new BigDecimal(plan.amount());
+                    for (LocalDate d = LocalDate.parse(plan.start()); !d.isAfter(last); d = d.plusDays(plan.every())) {
+                        if (done.contains(d)) {
+                            continue;
+                        }
+                        try {
+                            ClaimController.addDraft(c, sheet, user, plan.personId(), amount, d, lines);
+                        } catch (HttpResponseException refused) {
+                            continue; // the claim form refuses this date: tried again next time
+                        }
+                        try (PreparedStatement ps = c.prepareStatement(
+                                "INSERT INTO plan_made (sheet_id, plan_id, made_date) VALUES (?, ?, ?)")) {
+                            ps.setString(1, sheet);
+                            ps.setLong(2, plan.id());
+                            ps.setDate(3, Date.valueOf(d));
+                            ps.executeUpdate();
+                        }
+                        made++;
+                    }
+                }
+                c.commit();
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(true);
+            }
+        }
+        lines.forEach(Audit::record);
+        ctx.json(new Generated(made));
+    }
+
+    /** Moves a person's plans to another person (a merge). */
+    static void movePlans(Connection c, String sheet, long fromId, long intoId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE plan SET person_id = ? WHERE sheet_id = ? AND person_id = ?")) {
+            ps.setLong(1, intoId);
+            ps.setString(2, sheet);
+            ps.setLong(3, fromId);
+            ps.executeUpdate();
+        }
+    }
+
+    /** Removes a person's plans from the sheet. */
+    static void removePlans(Connection c, String sheet, long personId) throws SQLException {
+        for (String sql : List.of(
+                "DELETE FROM plan_made WHERE sheet_id = ? AND plan_id IN (SELECT id FROM plan WHERE person_id = ?)",
+                "DELETE FROM plan WHERE sheet_id = ? AND person_id = ?")) {
+            try (PreparedStatement ps = c.prepareStatement(sql)) {
+                ps.setString(1, sheet);
+                ps.setLong(2, personId);
+                ps.executeUpdate();
+            }
+        }
+    }
+
+    private static Set<LocalDate> madeDates(Connection c, long planId) throws SQLException {
+        Set<LocalDate> out = new HashSet<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT made_date FROM plan_made WHERE plan_id = ?")) {
+            ps.setLong(1, planId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.add(rs.getDate(1).toLocalDate());
+                }
+            }
+        }
+        return out;
+    }
+
+    static List<Plan> plans(Connection c, String sheet) throws SQLException {
+        List<Plan> out = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT p.id, p.person_id, p.amount, p.start_date, p.every_days, p.end_date, "
+                        + "(SELECT COUNT(*) FROM plan_made m WHERE m.plan_id = p.id) "
+                        + "FROM plan p WHERE p.sheet_id = ? ORDER BY p.id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.add(new Plan(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
+                            rs.getDate(4).toLocalDate().toString(), rs.getInt(5),
+                            rs.getDate(6).toLocalDate().toString(), rs.getInt(7)));
+                }
+            }
+        }
+        return out;
+    }
+
+    private static LocalDate date(String raw, String what) {
+        String s = raw == null ? "" : raw.trim();
+        try {
+            return LocalDate.parse(s);
+        } catch (DateTimeParseException e) {
+            throw new BadRequestResponse("the " + what + " must be a date (YYYY-MM-DD)");
+        }
+    }
+
+    private static String personName(Connection c, String sheet, long personId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT name FROM person WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, personId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundResponse("no such person");
+                }
+                return rs.getString(1);
+            }
+        }
+    }
+}

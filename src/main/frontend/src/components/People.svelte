@@ -6,6 +6,8 @@
   import { selection } from '../state/selection.svelte';
   import { agedCents, claimDueCents, DATE, dueText, listRates, overdueCents, personDueCents, settledOpenCents, type Rates as GradeRates } from '../api/rates';
   import Claims from './Claims.svelte';
+  import Plans from './Plans.svelte';
+  import { generatePlans, listPlans, type Plan } from '../api/plans';
   import Rates from './Rates.svelte';
   import Periods from './Periods.svelte';
   import Pools from './Pools.svelte';
@@ -27,6 +29,8 @@
   let loadError = $state('');
   let rates = $state<GradeRates>([]);
   let periods = $state<Period[]>([]);
+  /** The sheet's plans, in the order they were added. */
+  let plans = $state<Plan[]>([]);
   /** Every tag ever given to a claim on the sheet, as the store held them when the sheet was loaded. */
   let tagsUsed = $state<string[]>([]);
   /** The figures of the sheets below this one, added up, as the store held them when the sheet was loaded. */
@@ -550,6 +554,27 @@
     }
   }
 
+  /** How many claims the last generate made; cleared while the next one runs. */
+  let planMade = $state<number | null>(null);
+  let planError = $state('');
+  let generating = $state(false);
+
+  async function generate(): Promise<void> {
+    if (generating) return;
+    planMade = null;
+    planError = '';
+    generating = true;
+    try {
+      const result = await generatePlans(sheet);
+      await load();
+      planMade = result.made;
+    } catch {
+      planError = 'Could not generate the plans\' claims.';
+    } finally {
+      generating = false;
+    }
+  }
+
   let importText = $state('');
   /** How many people the last import added; cleared while the next one runs. */
   let importAdded = $state<number | null>(null);
@@ -728,7 +753,7 @@
   async function load(): Promise<void> {
     try {
       let settings: Settings;
-      [people, rates, periods, settings, tagsUsed, descendants] = await Promise.all([listPeople(sheet), listRates(sheet), listPeriods(sheet), getSettings(sheet), listTags(sheet), getDescendants(sheet, session.asOf !== '')]);
+      [people, rates, periods, settings, tagsUsed, descendants, plans] = await Promise.all([listPeople(sheet), listRates(sheet), listPeriods(sheet), getSettings(sheet), listTags(sheet), getDescendants(sheet, session.asOf !== ''), listPlans(sheet)]);
       floor.dated = settings.floorDated;
       late.pct = settings.latePctDated;
       late.policyDate = settings.policyDate ?? '';
@@ -994,6 +1019,12 @@
     {#if pasteError}<p data-testid="paste-error" role="alert">{pasteError}</p>{/if}
   </form>
 
+  <div data-testid="plan-generate-box">
+    <button type="button" data-testid="plan-generate" disabled={generating} onclick={generate}>Generate plan claims</button>
+    {#if planMade !== null}<p>Made <span data-testid="plan-generated-count">{planMade}</span></p>{/if}
+    {#if planError}<p data-testid="plan-generate-error" role="alert">{planError}</p>{/if}
+  </div>
+
   <form data-testid="import-box" onsubmit={submitImport} oninput={() => (importError = '')}>
     <label>
       Import people (name,grade,terms,contact per line; terms and contact may be left out)
@@ -1121,6 +1152,7 @@
           </label>
           <button type="button" data-testid="person-transfer" onclick={() => transfer(p)}>Transfer</button>
           {#if rowError?.id === p.id}<p data-testid="person-error" role="alert">{rowError.message}</p>{/if}
+          <Plans personId={p.id} plans={plans.filter((pl) => pl.personId === p.id)} onchange={(ps) => (plans = ps)} />
           <Claims personId={p.id} claims={p.claims} rates={rates} {periods} grades={p.grades} {people}
             onchange={(claims) => setClaims(p.id, claims)} onreassign={replacePeople} />
         </li>

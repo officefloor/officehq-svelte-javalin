@@ -1,0 +1,92 @@
+<script lang="ts">
+  import { session } from '../state/session.svelte';
+  import { AMOUNT } from '../api/claims';
+  import { DATE } from '../api/rates';
+  import { addPlan, type Plan } from '../api/plans';
+
+  let { personId, plans, onchange }: {
+    personId: number;
+    /** This person's plans, in the order they were added. */
+    plans: Plan[];
+    /** Called with the sheet's plans as the server now has them. */
+    onchange: (plans: Plan[]) => void;
+  } = $props();
+
+  const sheet = session.sheet;
+
+  let amount = $state('');
+  let start = $state('');
+  let every = $state('');
+  let end = $state('');
+  let error = $state('');
+  let saving = $state(false);
+
+  async function submit(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (saving) return;
+    error = '';
+    const input = { amount: amount.trim(), start: start.trim(), every: every.trim(), end: end.trim() };
+    if (!AMOUNT.test(input.amount)) {
+      error = 'The amount must be a number of 0.00 or more, with up to two decimals.';
+      return;
+    }
+    if (!DATE.test(input.start) || !DATE.test(input.end)) {
+      error = 'Type a start and an end date (YYYY-MM-DD).';
+      return;
+    }
+    if (!/^\d+$/.test(input.every) || Number(input.every) < 1) {
+      error = 'Every must be a whole number of days, at least 1.';
+      return;
+    }
+    if (input.end < input.start) {
+      error = 'A plan cannot end before it starts.';
+      return;
+    }
+    saving = true;
+    try {
+      onchange(await addPlan(sheet, personId, input));
+      amount = '';
+      start = '';
+      every = '';
+      end = '';
+    } catch {
+      error = 'Could not add this plan.';
+    } finally {
+      saving = false;
+    }
+  }
+</script>
+
+<div data-testid="plans">
+  <ul data-testid="plan-list">
+    {#each plans as pl (pl.id)}
+      <li data-testid="plan-row-{pl.id}">
+        Plan <span data-testid="plan-amount-shown">{pl.amount}</span>
+        from <span data-testid="plan-start">{pl.start}</span>
+        every <span data-testid="plan-every">{pl.every}</span> days
+        to <span data-testid="plan-end">{pl.end}</span>,
+        made <span data-testid="plan-generated">{pl.generated}</span>
+      </li>
+    {/each}
+  </ul>
+  <form data-testid="plan-form" onsubmit={submit} oninput={() => (error = '')}>
+    <label>
+      Plan amount
+      <input data-testid="plan-form-amount" inputmode="decimal" bind:value={amount} />
+    </label>
+    <label>
+      Start
+      <input type="date" data-testid="plan-form-start" bind:value={start} />
+    </label>
+    <label>
+      Every (days)
+      <input data-testid="plan-form-every" inputmode="numeric" bind:value={every} />
+    </label>
+    <label>
+      End
+      <input type="date" data-testid="plan-form-end" bind:value={end} />
+    </label>
+    <button type="submit" data-testid="plan-form-submit" disabled={saving}>Add plan</button>
+    {#if error}<p data-testid="plan-error" role="alert">{error}</p>{/if}
+  </form>
+</div>

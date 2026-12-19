@@ -1321,6 +1321,7 @@ public final class PersonController {
                 moveAliases(c, sheet, from, intoId);
                 movePatrons(c, sheet, fromId, intoId);
                 movePools(c, sheet, fromId, intoId);
+                PlanController.movePlans(c, sheet, fromId, intoId);
                 movePeriodTotals(c, fromId, intoId);
                 for (String sql : List.of(
                         "DELETE FROM statement WHERE sheet_id = ? AND person_id = ?",
@@ -1521,6 +1522,7 @@ public final class PersonController {
     private static void mergeArrived(Connection c, String sheet, long arrivedId, String name, long intoId)
             throws SQLException {
         moveClaims(c, sheet, arrivedId, intoId);
+        PlanController.movePlans(c, sheet, arrivedId, intoId);
         try (PreparedStatement ps = c.prepareStatement(
                 "UPDATE person_alias SET person_id = ? WHERE sheet_id = ? AND person_id = ?")) {
             ps.setLong(1, intoId);
@@ -1692,6 +1694,7 @@ public final class PersonController {
 
     /** Removes the person and everything of theirs from the sheet. */
     private static void removePerson(Connection c, String sheet, long personId) throws SQLException {
+        PlanController.removePlans(c, sheet, personId);
         for (String sql : List.of(
                 "DELETE FROM claim_log WHERE sheet_id = ? AND claim_id IN (SELECT id FROM claim WHERE person_id = ?)",
                 "DELETE FROM claim_comment WHERE sheet_id = ? AND claim_id IN (SELECT id FROM claim WHERE person_id = ?)",
