@@ -109,6 +109,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/claims/{claimId}/defer", Rollup.tracked(ClaimController::defer));
             config.routes.post("/api/sheets/{id}/claims/{claimId}/remind", Rollup.tracked(ClaimController::remind));
             config.routes.post("/api/sheets/{id}/claims/{claimId}/waive", Rollup.tracked(ClaimController::waive));
+            config.routes.post("/api/sheets/{id}/claims/{claimId}/review-assign", ClaimController::assignReview);
             config.routes.post("/api/sheets/{id}/claims/{claimId}/hold", Rollup.tracked(ClaimController::hold));
             config.routes.post("/api/sheets/{id}/claims/{claimId}/split", Rollup.tracked(ClaimController::split));
             config.routes.post("/api/sheets/{id}/claims/{claimId}/settle-part", ClaimController::settlePart);

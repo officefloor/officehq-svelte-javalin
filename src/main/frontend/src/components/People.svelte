@@ -6,7 +6,7 @@
   import { session } from '../state/session.svelte';
   import { HttpError } from '../api/http';
   import { GRADES, addAlias, bulkGrade, bulkRetire, gradeOn, nameWithGrade, isActive, addPatron, addPerson, importPeople, cancelStatement, flagPerson, setPersonApprover, flagShown, holdCovers, holdPerson, liveClaims, claimedClaims, listPeople, mergePerson, movePerson, personTags, transferPerson, undoTransfer, patronShares, shareOf, quickAdd, retirePerson, unretirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
-  import { AMOUNT, reviewLate, bulkOpen, bulkReassign, bulkRedate, bulkSettle, bulkVoid, cents, listTags, pasteClaims, claimedCents, money, statusCounts, tagList, type BulkOpened, type BulkReassigned, type BulkRedated, type BulkSettled, type BulkVoided, type Claim } from '../api/claims';
+  import { AMOUNT, reviewLate, bulkOpen, bulkReassign, bulkRedate, bulkSettle, bulkVoid, cents, listTags, pasteClaims, claimedCents, money, statusCounts, reviewsAssignedTo, tagList, type BulkOpened, type BulkReassigned, type BulkRedated, type BulkSettled, type BulkVoided, type Claim } from '../api/claims';
   import { selection } from '../state/selection.svelte';
   import { voidReasons } from '../state/voidReasons.svelte';
   import { agedCents, claimDueCents, DATE, dueText, listRates, overdueCents, personDueCents, scoreOf, scoreSettledCents, settledOpenCents, sharePartsCents, type Rates as GradeRates } from '../api/rates';
@@ -217,6 +217,9 @@
     };
     return led.reduce((sum, c) => sum + crewDueCents(c, due), 0);
   });
+
+  // The REVIEW claims on the sheet assigned to the signed-in user.
+  let myReviews = $derived(reviewsAssignedTo(people.flatMap((p) => p.claims), session.user));
 
   // Every claim on the sheet, retired people's included, counted per status.
   let statuses = $derived(statusCounts(people.flatMap((p) => p.claims)));
@@ -1136,7 +1139,7 @@
   }
 </script>
 
-<Header peopleCount={people.length} {statuses} {dueTotal} overdueTotal={overdueAll.total} {mine} {myCrewDue} />
+<Header peopleCount={people.length} {statuses} {dueTotal} overdueTotal={overdueAll.total} {mine} {myCrewDue} {myReviews} />
 <Dashboard steward={myRole === 'steward'}
   pending={statuses.find((s) => s.status === 'PENDING')?.count ?? 0}
   review={statuses.find((s) => s.status === 'REVIEW')?.count ?? 0}

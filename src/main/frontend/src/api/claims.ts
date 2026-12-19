@@ -58,6 +58,8 @@ export interface Claim {
   waived: boolean;
   /** Whether the claim is held: a held claim still counts in every total. */
   held: boolean;
+  /** The user a steward assigned the claim's review to; null when none. It stays once the claim is reviewed. */
+  reviewAssignee: string | null;
   /** The people the claim is shared with, in the order shared: each holder's part of its due is
    *  the due times their share divided by 100 (see sharePartsCents); its own person keeps the rest. */
   shares: ClaimShare[];
@@ -190,6 +192,17 @@ export function changeClaimStatus(sheet: string, id: number, action: ClaimAction
   if (reason !== undefined) body.reason = reason;
   if (on !== undefined) body.on = on;
   return postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/${action}`, body);
+}
+
+/** Assign a REVIEW claim's review to a user (a steward only); the server refuses a blank user and any other status. */
+export function assignReviewClaim(sheet: string, id: number, user: string): Promise<Claim> {
+  return postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/review-assign`, { user });
+}
+
+/** How many of the claims are in REVIEW and assigned to the user. */
+export function reviewsAssignedTo(claims: Claim[], user: string): number {
+  const u = user.trim();
+  return claims.filter((c) => c.status === 'REVIEW' && c.reviewAssignee === u).length;
 }
 
 /** Hold an OPEN or PENDING claim, or release a held one; the server refuses any other status. */

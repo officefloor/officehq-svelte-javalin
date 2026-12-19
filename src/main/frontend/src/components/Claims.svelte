@@ -10,7 +10,7 @@
   import { HttpError } from '../api/http';
   import { getClaimTimeline } from '../api/audit';
   import {
-    AMOUNT, CLAIM_AMOUNT, addClaim, deferClaim, remindClaim, waiveClaim, holdClaim, deferred, dueBy, overdue, reviewLate, changeClaimStatus, redateClaim, resettleClaim, splitClaim, settlePartClaim, addClaimProof, PROOF_KINDS, type ProofKind, addClaimComment, addClaimLine, updateClaim, lockClaim, unlockClaim, lockedBy, refTaken, tagList, shareClaim, sharesText, type Claim, type ClaimAction,
+    AMOUNT, CLAIM_AMOUNT, addClaim, deferClaim, remindClaim, waiveClaim, holdClaim, assignReviewClaim, deferred, dueBy, overdue, reviewLate, changeClaimStatus, redateClaim, resettleClaim, splitClaim, settlePartClaim, addClaimProof, PROOF_KINDS, type ProofKind, addClaimComment, addClaimLine, updateClaim, lockClaim, unlockClaim, lockedBy, refTaken, tagList, shareClaim, sharesText, type Claim, type ClaimAction,
   } from '../api/claims';
   import { claimDueCents, dueText, type Rates } from '../api/rates';
   import { reassignClaim, type GradeFrom, type Person } from '../api/people';
@@ -217,6 +217,7 @@
 
   /** The date typed to defer each claim until, by claim id. */
   let deferDates = $state<Record<number, string>>({});
+  let reviewUsers = $state<Record<number, string>>({});
 
   // The server decides whether the claim may be deferred (only an OPEN claim, not in a closed period,
   // to a date after the sheet's today), as for a status change.
@@ -279,6 +280,27 @@
         message: e instanceof HttpError && e.status === 409
           ? 'Only an open or pending claim can be held or released.'
           : 'Could not hold or release this claim.',
+      };
+    }
+  }
+
+  // The server decides whether the claim's review may be assigned (only by a steward, only a REVIEW
+  // claim, to a user who is not blank), as for a status change.
+  async function assignReview(c: Claim): Promise<void> {
+    actionError = null;
+    try {
+      const saved = await assignReviewClaim(session.sheet, c.id, reviewUsers[c.id] ?? '');
+      onchange(claims.map((x) => (x.id === saved.id ? saved : x)));
+    } catch (e) {
+      actionError = {
+        id: c.id,
+        message: e instanceof HttpError && e.status === 409
+          ? 'Only a claim in review can have its review assigned.'
+          : e instanceof HttpError && e.status === 403
+          ? 'Only a steward may assign a claim\'s review.'
+          : e instanceof HttpError && e.status === 400
+          ? 'Name the user to assign the review to.'
+          : 'Could not assign this claim\'s review.',
       };
     }
   }
@@ -871,6 +893,10 @@
         <button type="button" data-testid="claim-remind" onclick={() => remind(c)}>Remind</button>
         <span>waived <span data-testid="claim-waived">{c.waived ? 'yes' : 'no'}</span></span>
         <button type="button" data-testid="claim-waive" onclick={() => waive(c)}>Waive late charge</button>
+        <span>reviewer <span data-testid="claim-review-assigned">{c.reviewAssignee ?? ''}</span></span>
+        <input data-testid="claim-review-user" aria-label="Assign review to"
+          bind:value={() => reviewUsers[c.id] ?? '', (v) => { reviewUsers[c.id] = v; if (actionError?.id === c.id) actionError = null; }} />
+        <button type="button" data-testid="claim-review-assign" onclick={() => assignReview(c)}>Assign review</button>
         <span>held <span data-testid="claim-held">{c.held ? 'yes' : 'no'}</span></span>
         <button type="button" data-testid="claim-hold" onclick={() => toggleHold(c)}>{c.held ? 'Release' : 'Hold'}</button>
         <input type="date" data-testid="claim-date-new" aria-label="New date"
