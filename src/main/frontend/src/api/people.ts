@@ -234,6 +234,14 @@ export function transferPerson(sheet: string, id: number, to: string): Promise<P
   return postJson<Person[]>(`${base(sheet)}/${id}/transfer`, { to });
 }
 
+/** On the sheet a transfer brought the person to, a steward undoes it on the sheet-today they arrived:
+ *  they go back to the sheet they came from by the transfer rules. Answers everyone left on this sheet.
+ *  Refused (403) for anyone but a steward, (422) for a person not brought here by a transfer or on a
+ *  later day, and as a transfer back would be refused. */
+export function undoTransfer(sheet: string, id: number): Promise<Person[]> {
+  return postJson<Person[]>(`${base(sheet)}/${id}/transfer-undo`, {});
+}
+
 /** Start (true) or stop (false) watching a person as the signed-in user. */
 export function watchPerson(sheet: string, id: number, on: boolean): Promise<Person> {
   return postJson<Person>(`${base(sheet)}/${id}/watch`, { on });

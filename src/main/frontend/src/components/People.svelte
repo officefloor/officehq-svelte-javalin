@@ -4,7 +4,7 @@
   import { downloadCsv } from '../lib/csv';
   import { session } from '../state/session.svelte';
   import { HttpError } from '../api/http';
-  import { GRADES, addAlias, bulkGrade, bulkRetire, gradeOn, isActive, addPatron, addPerson, importPeople, cancelStatement, holdCovers, holdPerson, liveClaims, listPeople, mergePerson, movePerson, personTags, transferPerson, patronShares, shareOf, quickAdd, retirePerson, unretirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
+  import { GRADES, addAlias, bulkGrade, bulkRetire, gradeOn, isActive, addPatron, addPerson, importPeople, cancelStatement, holdCovers, holdPerson, liveClaims, listPeople, mergePerson, movePerson, personTags, transferPerson, undoTransfer, patronShares, shareOf, quickAdd, retirePerson, unretirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
   import { AMOUNT, reviewLate, bulkOpen, bulkReassign, bulkRedate, bulkSettle, cents, listTags, pasteClaims, claimedCents, money, statusCounts, tagList, type BulkOpened, type BulkReassigned, type BulkRedated, type BulkSettled, type Claim } from '../api/claims';
   import { selection } from '../state/selection.svelte';
   import { agedCents, claimDueCents, DATE, dueText, listRates, overdueCents, personDueCents, settledOpenCents, type Rates as GradeRates } from '../api/rates';
@@ -468,6 +468,22 @@
           : e instanceof HttpError && e.status === 409
             ? 'The name, an alias or the contact is already on that sheet.'
             : 'Could not transfer this person.' };
+    }
+  }
+
+  async function transferUndo(p: Person): Promise<void> {
+    rowError = null;
+    patronError = null;
+    try {
+      people = await undoTransfer(sheet, p.id);
+    } catch (e) {
+      rowError = { id: p.id, message: e instanceof HttpError && e.status === 403
+        ? 'Only a steward may undo a transfer.'
+        : e instanceof HttpError && e.status === 422
+          ? 'Only a transfer made today, of a person brought here by it, can be undone.'
+          : e instanceof HttpError && e.status === 409
+            ? 'The name, an alias or the contact is already on the sheet they came from.'
+            : 'Could not undo this transfer.' };
     }
   }
 
@@ -1295,6 +1311,7 @@
               oninput={() => { if (rowError?.id === p.id) rowError = null; }} />
           </label>
           <button type="button" data-testid="person-transfer" onclick={() => transfer(p)}>Transfer</button>
+          <button type="button" data-testid="person-transfer-undo" onclick={() => transferUndo(p)}>Undo transfer</button>
           {#if rowError?.id === p.id}<p data-testid="person-error" role="alert">{rowError.message}</p>{/if}
           <Plans personId={p.id} plans={plans.filter((pl) => pl.personId === p.id)} onchange={(ps) => (plans = ps)} />
           <Claims personId={p.id} claims={p.claims} rates={rates} {periods} grades={p.grades} {people} {reviewSla}
