@@ -51,7 +51,9 @@ import java.util.regex.Pattern;
  * per grade, the grace per grade and the cap) are dated: each save records its value from a from-date (the sheet's today
  * by default) in sheet_setting, keeping the values already recorded. A claim's floor, late percent
  * and the terms that fix its due-by are those in force on its date; the clerk limit and the cap
- * those in force on the sheet's today. The policy date and the period numbering from are not dated.
+ * those in force on the sheet's today. The clerk limit per grade (clerk-limit-A, -B, -C; blank for
+ * none) is dated too: a claim's clerk limit is its person's grade's (the grade on the sheet's today)
+ * in force on the sheet's today when one is set, else the sheet's. The policy date and the period numbering from are not dated.
  *
  * The parent (not dated) is the id of another sheet, one that has been loaded, whose rates a grade with
  * no rate in force on a date here falls back on, then its parent's and so on up to
@@ -119,7 +121,8 @@ public final class SettingsController {
             Map<String, String> permissions, Integer graceDays, String noteThreshold, String entryDate,
             Map<String, Integer> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent,
             int fiscalStartMonth, String alertThreshold, String rounding, List<DatedValue> roundingDated, String reviewThreshold,
-            Integer escalateAfter, Integer reviewSla, String proofKinds, String defaultGrade) {
+            Integer escalateAfter, Integer reviewSla, String proofKinds, String defaultGrade,
+            Map<String, String> gradeClerkLimit) {
     }
 
     /** The request body of a role set. */
@@ -142,7 +145,8 @@ public final class SettingsController {
             Map<String, String> gradeProofThreshold, Map<String, String> gradeProofThresholdFrom, String pot,
             String parent, String fiscalStartMonth, String alertThreshold, String rounding, String roundingFrom,
             String reviewThreshold, String reviewThresholdFrom, String escalateAfter, String reviewSla,
-            String proofKinds, String defaultGrade) {
+            String proofKinds, String defaultGrade, Map<String, String> gradeClerkLimit,
+            Map<String, String> gradeClerkLimitFrom) {
     }
 
     /** GET /api/sheets/{id}/settings — the sheet's roles and clerk limit. */
@@ -208,13 +212,25 @@ public final class SettingsController {
         String sheet = SheetController.sheetId(ctx);
         SettingsBody body = ctx.bodyAsClass(SettingsBody.class);
         if (body == null) {
-            body = new SettingsBody(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+            body = new SettingsBody(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
         }
         // The dated settings to record, in the order they are audited: key, value as stored, typed from-date.
         List<String[]> dated = new ArrayList<>();
         if (body.clerkLimit() != null) {
             BigDecimal limit = amount(body.clerkLimit(), null, "clerk limit");
             dated.add(new String[] {"clerk-limit", limit == null ? "" : limit.toPlainString(), body.clerkLimitFrom()});
+        }
+        if (body.gradeClerkLimit() != null) {
+            for (Map.Entry<String, String> e : new TreeMap<>(body.gradeClerkLimit()).entrySet()) {
+                if (!GRADES.contains(e.getKey())) {
+                    throw new BadRequestResponse("the grade must be A, B or C");
+                }
+                if (e.getValue() != null) {
+                    BigDecimal limit = amount(e.getValue(), null, "clerk limit for grade " + e.getKey());
+                    String from = body.gradeClerkLimitFrom() == null ? null : body.gradeClerkLimitFrom().get(e.getKey());
+                    dated.add(new String[] {"clerk-limit-" + e.getKey(), limit == null ? "" : limit.toPlainString(), from});
+                }
+            }
         }
         if (body.floor() != null) {
             dated.add(new String[] {"floor", amount(body.floor(), DEFAULT_FLOOR, "floor").toPlainString(), body.floorFrom()});
@@ -1053,6 +1069,28 @@ public final class SettingsController {
         return v == null ? null : new BigDecimal(v).setScale(2);
     }
 
+    /**
+     * The clerk limit in force on the sheet's today for a grade: the grade's own when one is in force
+     * then, else the sheet's; the sheet's when the grade is null. Null when there is none.
+     */
+    static BigDecimal clerkLimitFor(Connection c, String sheet, String grade) throws SQLException {
+        String own = grade == null ? null : valueOn(c, sheet, "clerk-limit-" + grade, todayOf(c, sheet));
+        return own != null ? new BigDecimal(own).setScale(2) : clerkLimit(c, sheet);
+    }
+
+    /** The grades' own clerk limits in force on the sheet's today, by grade; a grade without its own is left out. */
+    static Map<String, String> gradeClerkLimit(Connection c, String sheet) throws SQLException {
+        LocalDate today = todayOf(c, sheet);
+        Map<String, String> out = new TreeMap<>();
+        for (String g : new TreeSet<>(GRADES)) {
+            String v = valueOn(c, sheet, "clerk-limit-" + g, today);
+            if (v != null) {
+                out.put(g, new BigDecimal(v).setScale(2).toPlainString());
+            }
+        }
+        return out;
+    }
+
     /** The sheet's cap in force on the sheet's today: the most a person's due-total can be; null when there is none. */
     static BigDecimal cap(Connection c, String sheet) throws SQLException {
         String v = valueOn(c, sheet, "cap", todayOf(c, sheet));
@@ -1166,7 +1204,8 @@ public final class SettingsController {
                 fiscalStartMonth(c, sheet), alert == null ? null : alert.toPlainString(),
                 mode == null || mode.getValue().isEmpty() ? null : mode.getValue(), modesDated,
                 reviewThreshold == null ? null : reviewThreshold.toPlainString(), escalateAfter(c, sheet),
-                reviewSla(c, sheet), String.join(",", proofKinds(c, sheet)), recordedDefaultGrade(c, sheet));
+                reviewSla(c, sheet), String.join(",", proofKinds(c, sheet)), recordedDefaultGrade(c, sheet),
+                gradeClerkLimit(c, sheet));
     }
 
     /** The kinds a proof may have; a proof added with none chosen is a receipt. */

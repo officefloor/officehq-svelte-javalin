@@ -108,6 +108,10 @@ export interface Settings {
    *  grade left out has none and uses the sheet's. A claim takes its person's grade's (the grade on
    *  its date) in force on its date when there is one, else the sheet's. Dated. */
   gradeProofThreshold: Partial<Record<Grade, string>>;
+  /** The grades' own clerk limits in force on the sheet's today (two decimals), by grade; a grade
+   *  left out has none and uses the sheet's. A clerk's settle takes the limit of its person's grade
+   *  (the grade on the sheet's today) when there is one, else the sheet's. Dated. */
+  gradeClerkLimit: Partial<Record<Grade, string>>;
 }
 
 /** An amount of 0.00 or more with up to two decimals. */
@@ -190,6 +194,9 @@ export interface SettingsChange {
   /** A grade's own proof threshold; blank: none (the grade uses the sheet's). */
   gradeProofThreshold?: Partial<Record<Grade, string>>;
   gradeProofThresholdFrom?: Partial<Record<Grade, string>>;
+  /** A grade's own clerk limit; blank: none (the grade uses the sheet's). */
+  gradeClerkLimit?: Partial<Record<Grade, string>>;
+  gradeClerkLimitFrom?: Partial<Record<Grade, string>>;
 }
 
 /** Save the settings in the change; answers the settings as they now are. */

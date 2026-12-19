@@ -2006,7 +2006,8 @@ public final class ClaimController {
 
     /**
      * Whether a clerk settling the claim must leave it PENDING: its due, as it would be fixed now, is
-     * above the sheet's clerk limit. A steward settles anything; with no limit, or a claim whose due
+     * above the clerk limit in force on the sheet's today: its person's grade's (the grade the person
+     * has on the sheet's today) when one is set, else the sheet's. A steward settles anything; with no limit, or a claim whose due
      * is n/a, a clerk settles it too.
      */
     private static boolean aboveClerkLimit(Connection c, String sheet, long claimId, String user)
@@ -2014,7 +2015,10 @@ public final class ClaimController {
         if (SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
             return false;
         }
-        BigDecimal limit = SettingsController.clerkLimit(c, sheet);
+        Claim claim = requireClaim(c, sheet, claimId);
+        String grade = PersonController.gradeOn(PersonController.grades(c, sheet, claim.personId()),
+                SheetController.today(c, sheet));
+        BigDecimal limit = SettingsController.clerkLimitFor(c, sheet, grade);
         if (limit == null) {
             return false;
         }

@@ -14,11 +14,11 @@
   const sheet = session.sheet;
   parentSheet.id = null; // until this sheet's settings are read
 
-  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, floorDated: [], latePctDated: [], proofThreshold: null, noteThreshold: null, reviewThreshold: null, permissions: {}, graceDays: null, escalateAfter: null, reviewSla: null, proofKinds: '', defaultGrade: null, entryDate: null, gradeGrace: {}, gradeProofThreshold: {}, pot: null, parent: null, fiscalStartMonth: 1, alertThreshold: null, rounding: null, roundingDated: [] });
+  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, floorDated: [], latePctDated: [], proofThreshold: null, noteThreshold: null, reviewThreshold: null, permissions: {}, graceDays: null, escalateAfter: null, reviewSla: null, proofKinds: '', defaultGrade: null, entryDate: null, gradeGrace: {}, gradeProofThreshold: {}, pot: null, parent: null, fiscalStartMonth: 1, alertThreshold: null, rounding: null, roundingDated: [], gradeClerkLimit: {} });
 
   /** The settings that are dated, by the key of their fields; each is saved from its from-date. */
-  type DatedKey = 'clerk-limit' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'grace-A' | 'grace-B' | 'grace-C' | 'late-pct' | 'cap' | 'proof-threshold' | 'proof-threshold-A' | 'proof-threshold-B' | 'proof-threshold-C' | 'note-threshold' | 'review-threshold' | 'rounding';
-  const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'note-threshold': '', 'review-threshold': '', rounding: '' };
+  type DatedKey = 'clerk-limit' | 'clerk-limit-A' | 'clerk-limit-B' | 'clerk-limit-C' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'grace-A' | 'grace-B' | 'grace-C' | 'late-pct' | 'cap' | 'proof-threshold' | 'proof-threshold-A' | 'proof-threshold-B' | 'proof-threshold-C' | 'note-threshold' | 'review-threshold' | 'rounding';
+  const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', 'clerk-limit-A': '', 'clerk-limit-B': '', 'clerk-limit-C': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'note-threshold': '', 'review-threshold': '', rounding: '' };
   // The from-date typed for each dated setting ('' for the sheet's today).
   let fromValue = $state<Record<DatedKey, string>>({ ...NO_FROM });
 
@@ -26,6 +26,8 @@
   // (saving a field as it is still records the setting).
   let clerkLimit = $state('');
   let clerkLimitTyped = $state(false);
+  let gradeClerkValue = $state<Record<Grade, string>>({ A: '', B: '', C: '' });
+  let gradeClerkTyped = $state<Record<Grade, boolean>>({ A: false, B: false, C: false });
   let floorValue = $state('');
   let floorTyped = $state(false);
   let termsValue = $state('');
@@ -100,6 +102,8 @@
       gradeGraceTyped[g] = false;
       gradeProofValue[g] = s.gradeProofThreshold[g] ?? '';
       gradeProofTyped[g] = false;
+      gradeClerkValue[g] = s.gradeClerkLimit?.[g] ?? '';
+      gradeClerkTyped[g] = false;
     }
     late.pct = s.latePctDated;
     latePctValue = s.latePct;
@@ -170,6 +174,14 @@
     if (clerkLimitTyped) {
       change.clerkLimit = clerkLimit.trim();
       change.clerkLimitFrom = fromOf('clerk-limit');
+    }
+    const typedClerks = GRADES.filter((g) => gradeClerkTyped[g]);
+    if (typedClerks.length > 0) {
+      change.gradeClerkLimit = Object.fromEntries(typedClerks.map((g) => [g, gradeClerkValue[g].trim()]));
+      change.gradeClerkLimitFrom = Object.fromEntries(typedClerks.flatMap((g) => {
+        const from = fromOf(`clerk-limit-${g}`);
+        return from === undefined ? [] : [[g, from]];
+      }));
     }
     if (floorTyped) {
       change.floor = floorValue.trim();
@@ -252,7 +264,7 @@
     }
     const typedFroms = [change.clerkLimitFrom, change.floorFrom, change.termsFrom, change.latePctFrom, change.capFrom, change.proofThresholdFrom, change.noteThresholdFrom, change.reviewThresholdFrom, change.roundingFrom,
       ...Object.values(change.gradeTermsFrom ?? {}), ...Object.values(change.gradeGraceFrom ?? {}),
-      ...Object.values(change.gradeProofThresholdFrom ?? {})];
+      ...Object.values(change.gradeProofThresholdFrom ?? {}), ...Object.values(change.gradeClerkLimitFrom ?? {})];
     if (typedFroms.some((from) => from !== undefined && !(DATE.test(from) && !Number.isNaN(Date.parse(from))))) {
       settingsError = "Type each from-date as a date (YYYY-MM-DD), or leave it blank for the sheet's today.";
       return;
@@ -283,6 +295,13 @@
     if (change.clerkLimit && !LIMIT.test(change.clerkLimit)) {
       settingsError = 'Type the clerk limit as an amount of 0.00 or more, with up to two decimals, or leave it blank.';
       return;
+    }
+    for (const g of typedClerks) {
+      const amount = change.gradeClerkLimit?.[g];
+      if (amount && !LIMIT.test(amount)) {
+        settingsError = `Type the clerk limit for grade ${g} as an amount of 0.00 or more, with up to two decimals, or leave it blank for the sheet's.`;
+        return;
+      }
     }
     if (change.floor && !LIMIT.test(change.floor)) {
       settingsError = 'Type the floor as an amount of 0.00 or more, with up to two decimals, or leave it blank for 1.00.';
@@ -413,6 +432,17 @@
       Clerk limit from (blank: the sheet's today)
       <input data-testid="setting-clerk-limit-from" inputmode="numeric" placeholder="YYYY-MM-DD" bind:value={fromValue['clerk-limit']} oninput={() => (clerkLimitTyped = true)} />
     </label>
+    {#each GRADES as g (g)}
+      <p>Clerk limit for grade {g} in force (on the sheet's today; blank: the sheet's): <span data-testid="setting-clerk-limit-{g}-current">{fig(settings.gradeClerkLimit?.[g] ?? '')}</span></p>
+      <label>
+        Clerk limit for grade {g}: used instead of the sheet's for a claim of a person of grade {g} (blank: none, the sheet's)
+        <input data-testid="setting-clerk-limit-{g}" inputmode="decimal" bind:value={gradeClerkValue[g]} onfocus={() => (gradeClerkTyped[g] = true)} oninput={() => (gradeClerkTyped[g] = true)} />
+      </label>
+      <label>
+        Clerk limit for grade {g} from (blank: the sheet's today)
+        <input data-testid="setting-clerk-limit-{g}-from" inputmode="numeric" placeholder="YYYY-MM-DD" bind:value={fromValue[`clerk-limit-${g}`]} oninput={() => (gradeClerkTyped[g] = true)} />
+      </label>
+    {/each}
     <p>Floor in force: <span data-testid="setting-floor-current">{fig(settings.floor)}</span></p>
     <label>
       Floor: the least a claim's live due can be (blank: 1.00)
