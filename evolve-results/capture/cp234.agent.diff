@@ -1,0 +1,131 @@
+diff --git a/src/main/frontend/src/api/search.ts b/src/main/frontend/src/api/search.ts
+index 35124d3d..4c409ae5 100644
+--- a/src/main/frontend/src/api/search.ts
++++ b/src/main/frontend/src/api/search.ts
+@@ -13,3 +13,19 @@ export interface SearchLine {
+ export function searchTree(sheet: string, text: string): Promise<SearchLine[]> {
+   return getJson<SearchLine[]>(`/api/sheets/${encodeURIComponent(sheet)}/search?q=${encodeURIComponent(text)}`);
+ }
++
++/** One person of the tree export. */
++export interface TreePerson {
++  sheet: string;
++  name: string;
++  /** The grade in force on the person's sheet's today, or '' for none. */
++  grade: string;
++  /** Two decimals, or 'n/a' when the person has no due-total. */
++  dueTotal: string;
++}
++
++/** Every person over the sheet and the other sheets of its tree: the sheet's people first in list
++ *  order, then the other sheets' by sheet id. */
++export function treePeople(sheet: string): Promise<TreePerson[]> {
++  return getJson<TreePerson[]>(`/api/sheets/${encodeURIComponent(sheet)}/tree-people`);
++}
+diff --git a/src/main/frontend/src/components/TreeSearch.svelte b/src/main/frontend/src/components/TreeSearch.svelte
+index 6e48e43c..bbb14a28 100644
+--- a/src/main/frontend/src/components/TreeSearch.svelte
++++ b/src/main/frontend/src/components/TreeSearch.svelte
+@@ -1,6 +1,7 @@
+ <script lang="ts">
+   import { session } from '../state/session.svelte';
+-  import { searchTree, type SearchLine } from '../api/search';
++  import { searchTree, treePeople, type SearchLine } from '../api/search';
++  import { downloadCsv } from '../lib/csv';
+ 
+   const sheet = session.sheet;
+ 
+@@ -25,6 +26,20 @@
+       loading = false;
+     }
+   }
++
++  let exportError = $state('');
++
++  /** Download the people of the whole tree as a CSV file. */
++  async function exportTree(): Promise<void> {
++    exportError = '';
++    try {
++      const people = await treePeople(sheet);
++      downloadCsv([['sheet', 'name', 'grade', 'due-total'],
++        ...people.map((p) => [p.sheet, p.name, p.grade, p.dueTotal])], `tree-${sheet}.csv`);
++    } catch {
++      exportError = 'Could not export the tree.';
++    }
++  }
+ </script>
+ 
+ <section data-testid="tree-search">
+@@ -38,6 +53,8 @@
+     <span>Found <span data-testid="search-count">{count ?? ''}</span></span>
+     {#if error}<p data-testid="search-error" role="alert">{error}</p>{/if}
+   </form>
++  <button type="button" data-testid="export-tree" onclick={exportTree}>Export tree CSV</button>
++  {#if exportError}<p data-testid="export-tree-error" role="alert">{exportError}</p>{/if}
+   <ol data-testid="search-lines">
+     {#each lines as line, i (i)}
+       <li data-testid="search-line">{line.sheet} {line.name} {line.dueTotal}</li>
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index aea72eca..dbb36f56 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -76,6 +76,7 @@ public class Application {
+             config.routes.get("/api/sheets/{id}/compare", SheetController::compare);
+             config.routes.get("/api/sheets/{id}/snapshots/compare", SnapshotController::compare);
+             config.routes.get("/api/sheets/{id}/search", SearchController::search);
++            config.routes.get("/api/sheets/{id}/tree-people", SearchController::treePeople);
+             config.routes.get("/api/sheets/{id}/people", PersonController::list);
+             config.routes.post("/api/sheets/{id}/people", Rollup.tracked(PersonController::add));
+             config.routes.post("/api/sheets/{id}/people/{personId}", Rollup.tracked(PersonController::update));
+diff --git a/src/main/java/net/officefloor/hq/app/SearchController.java b/src/main/java/net/officefloor/hq/app/SearchController.java
+index 2b9afada..b850841f 100644
+--- a/src/main/java/net/officefloor/hq/app/SearchController.java
++++ b/src/main/java/net/officefloor/hq/app/SearchController.java
+@@ -51,6 +51,47 @@ public final class SearchController {
+         ctx.json(lines);
+     }
+ 
++    /** One person of the tree export: their sheet, name, the grade in force on that sheet's today (empty for none) and due-total. */
++    record Person(String sheet, String name, String grade, String dueTotal) {
++    }
++
++    /** GET /api/sheets/{id}/tree-people — every person of the tree: the sheet's first in list order, then the other sheets' by id. */
++    public static void treePeople(Context ctx) throws SQLException {
++        SheetController.user(ctx);
++        String sheet = SheetController.sheetId(ctx);
++        List<Person> people = new ArrayList<>();
++        try (Connection c = Database.dataSource().getConnection()) {
++            List<String> sheets = new ArrayList<>();
++            sheets.add(sheet);
++            sheets.addAll(new java.util.TreeSet<>(PersonController.treeSheets(c, sheet)));
++            java.time.LocalDate preview = SheetController.preview(ctx);
++            for (String at : sheets) {
++                if (preview != null && at.equals(sheet)) {
++                    try (History.AsOf view = History.preview(at, preview)) {
++                        addPeople(view.connection(), at, people);
++                    }
++                } else {
++                    addPeople(c, at, people);
++                }
++            }
++        }
++        ctx.json(people);
++    }
++
++    /** Adds every person of one sheet, in list order. */
++    private static void addPeople(Connection c, String at, List<Person> people) throws SQLException {
++        Rollup.Snapshot figures = Rollup.snapshot(c, at);
++        if (figures.people().isEmpty()) {
++            return;
++        }
++        java.time.LocalDate today = SheetController.today(c, at);
++        Map<Long, List<PersonController.GradeFrom>> grades = PersonController.gradesByPerson(c, at);
++        for (Map.Entry<Long, Rollup.Figures> e : figures.people().entrySet()) {
++            String grade = PersonController.gradeOn(grades.getOrDefault(e.getKey(), List.of()), today);
++            people.add(new Person(at, e.getValue().name(), grade == null ? "" : grade, e.getValue().dueTotal()));
++        }
++    }
++
+     /** Adds the lines of one sheet's matching people, in list order. */
+     private static void addLines(Connection c, String at, String needle, List<Line> lines) throws SQLException {
+         Set<Long> matched = matching(c, at, needle);
