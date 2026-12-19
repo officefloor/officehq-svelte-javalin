@@ -1,0 +1,750 @@
+diff --git a/src/main/frontend/src/api/http.ts b/src/main/frontend/src/api/http.ts
+index 8cea963f..1d2ba356 100644
+--- a/src/main/frontend/src/api/http.ts
++++ b/src/main/frontend/src/api/http.ts
+@@ -20,6 +20,9 @@ async function send<T>(path: string, init?: RequestInit): Promise<T> {
+   if (session.user) headers.set('X-User', session.user);
+   // While the screen shows the sheet as of a date, reads see it as it stood then and changes are refused.
+   if (session.asOf && !headers.has('X-As-Of')) headers.set('X-As-Of', session.asOf);
++  // While the screen has a preview date, reads see the sheet's records as if its today were that date;
++  // changes are not sent it: they use the sheet's real today.
++  if (session.preview && (init?.method ?? 'GET') === 'GET' && !headers.has('X-Preview')) headers.set('X-Preview', session.preview);
+   const res = await fetch(path, { ...init, headers });
+   if (!res.ok) {
+     const body: unknown = await res.json().catch(() => undefined);
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index 169574af..2006ba1a 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -2,7 +2,7 @@
+   import { fig } from '../state/locale.svelte';
+   import { floor } from '../state/floor.svelte';
+   import { late } from '../state/late.svelte';
+-  import { session } from '../state/session.svelte';
++  import { session, viewDay } from '../state/session.svelte';
+   import { voidReasons } from '../state/voidReasons.svelte';
+   import { templates } from '../state/templates.svelte';
+   import { claimFromTemplate } from '../api/templates';
+@@ -17,7 +17,7 @@
+   import { periodOf, type Period } from '../api/periods';
+ 
+   // What a claim's late charge is worked out from.
+-  let lateTerms = $derived({ today: session.today, pct: late.pct, policyDate: late.policyDate, rounding: late.rounding });
++  let lateTerms = $derived({ today: viewDay(), pct: late.pct, policyDate: late.policyDate, rounding: late.rounding });
+ 
+   let { personId, claims, rates, periods, grades, people, reviewSla, onchange, onreassign }: {
+     personId: number;
+@@ -861,13 +861,13 @@
+         <span>corrects #<span data-testid="claim-corrects">{c.corrects ?? ''}</span></span>
+         <span>due <span data-testid="claim-due">{fig(dueText(claimDueCents(c, rates, grades, floor.dated, lateTerms)))}</span></span>
+         <span>due by <span data-testid="claim-due-by">{dueBy(c)}</span></span>
+-        <span>overdue <span data-testid="claim-overdue">{overdue(c, session.today) ? 'yes' : 'no'}</span></span>
++        <span>overdue <span data-testid="claim-overdue">{overdue(c, viewDay()) ? 'yes' : 'no'}</span></span>
+         <span data-testid="claim-status">{c.status}</span>
+-        <span>review late <span data-testid="claim-review-late">{reviewLate(c, session.today, reviewSla) ? 'yes' : 'no'}</span></span>
++        <span>review late <span data-testid="claim-review-late">{reviewLate(c, viewDay(), reviewSla) ? 'yes' : 'no'}</span></span>
+         <span>batch <span data-testid="claim-batch">{c.settleBatch ?? ''}</span></span>
+         <span>stated <span data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</span></span>
+         <span>opened by <span data-testid="claim-opened-by">{c.openedBy ?? ''}</span></span>
+-        <span>deferred <span data-testid="claim-deferred">{deferred(c, session.today) ? 'yes' : 'no'}</span></span>
++        <span>deferred <span data-testid="claim-deferred">{deferred(c, viewDay()) ? 'yes' : 'no'}</span></span>
+         <span>until <span data-testid="claim-deferred-until">{c.deferredUntil ?? ''}</span></span>
+         <span>split from #<span data-testid="claim-split-from">{c.splitFrom ?? ''}</span></span>
+         <span>late entry <span data-testid="claim-late-entry">{c.lateEntry ? 'yes' : 'no'}</span></span>
+diff --git a/src/main/frontend/src/components/Crews.svelte b/src/main/frontend/src/components/Crews.svelte
+index 527d0c80..276d604f 100644
+--- a/src/main/frontend/src/components/Crews.svelte
++++ b/src/main/frontend/src/components/Crews.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts">
+   import { fig } from '../state/locale.svelte';
+-  import { session } from '../state/session.svelte';
++  import { session, viewDay } from '../state/session.svelte';
+   import { HttpError } from '../api/http';
+   import { addCrew, addCrewMember, crewDueCents, getCrews, type Crew } from '../api/crews';
+   import { money } from '../api/claims';
+@@ -45,7 +45,7 @@
+   /** The crew lead as the screen shows a name: with their grade in force on the sheet's today. */
+   function leadName(id: number | null, fallback: string | null): string {
+     const p = id === null ? undefined : people.find((x) => x.id === id);
+-    return p ? nameWithGrade(p, session.today) : nameOf(id, fallback);
++    return p ? nameWithGrade(p, viewDay()) : nameOf(id, fallback);
+   }
+ 
+   function due(id: number): number | null {
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 3d89bd7a..44a507ef 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -3,7 +3,7 @@
+   import { fig } from '../state/locale.svelte';
+   import { shows } from '../state/columns.svelte';
+   import { downloadCsv } from '../lib/csv';
+-  import { session } from '../state/session.svelte';
++  import { session, viewDay } from '../state/session.svelte';
+   import { HttpError } from '../api/http';
+   import { GRADES, addAlias, bulkGrade, bulkRetire, gradeOn, nameWithGrade, isActive, addPatron, addPerson, importPeople, cancelStatement, flagPerson, setPersonApprover, flagShown, holdCovers, holdPerson, liveClaims, claimedClaims, listPeople, mergePerson, movePerson, personTags, transferPerson, undoTransfer, patronShares, shareOf, quickAdd, retirePerson, unretirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
+   import { AMOUNT, reviewLate, bulkOpen, bulkReassign, bulkRedate, bulkSettle, bulkVoid, cents, listTags, pasteClaims, claimedCents, money, statusCounts, reviewsAssignedTo, tagList, type BulkOpened, type BulkReassigned, type BulkRedated, type BulkSettled, type BulkVoided, type Claim } from '../api/claims';
+@@ -53,18 +53,18 @@
+   /** The figures of the sheets below this one, added up, as the store held them when the sheet was loaded. */
+   let descendants = $state<DescendantFigures>({ sheets: 0, peopleCount: 0, dueTotal: 0, overdueTotal: 0, treeGradeDue: {}, treeStatusCounts: {}, dueFigures: [], overdueFigures: [], personKeys: [] });
+   // What a claim's late charge is worked out from.
+-  let lateTerms = $derived({ today: session.today, pct: late.pct, policyDate: late.policyDate, rounding: late.rounding });
+-  let claimedTotal = $derived(people.reduce((sum, p) => sum + claimedCents(claimedClaims(p, session.today)), 0));
++  let lateTerms = $derived({ today: viewDay(), pct: late.pct, policyDate: late.policyDate, rounding: late.rounding });
++  let claimedTotal = $derived(people.reduce((sum, p) => sum + claimedCents(claimedClaims(p, viewDay())), 0));
+ 
+   /** The grade a person has in force on the sheet's today: the one their row shows. */
+   function gradeToday(p: Person): Grade {
+-    return gradeOn(p.grades, session.today) ?? p.grade;
++    return gradeOn(p.grades, viewDay()) ?? p.grade;
+   }
+ 
+   /** The sum of a person's counting claims' due figures in cents, before the cap; null (n/a) when
+    *  their grade has no rate on the sheet's today and no settled claim keeps a figure. */
+   function personDueUncapped(p: Person): number | null {
+-    const own = personDueCents(liveClaims(p, session.today), rates, p.grades, floor.dated, lateTerms);
++    const own = personDueCents(liveClaims(p, viewDay()), rates, p.grades, floor.dated, lateTerms);
+     const part = shareParts.get(p.id);
+     if (!part) return own;
+     if (own === null) return part.held > 0 ? part.due : null;
+@@ -74,7 +74,7 @@
+   // What the claims shared on the sheet move, per person id: each holder's part of a claim's due,
+   // taken off the claim's own person (see sharePartsCents).
+   let shareParts = $derived(sharePartsCents(
+-    people.map((p) => ({ id: p.id, grades: p.grades, claims: liveClaims(p, session.today) })),
++    people.map((p) => ({ id: p.id, grades: p.grades, claims: liveClaims(p, viewDay()) })),
+     rates, floor.dated, lateTerms));
+ 
+   /** A person's due-total in cents: their figures' sum, at most the sheet's cap less their cut
+@@ -95,7 +95,7 @@
+ 
+   /** A person's overdue claims among those that count: how many, and their due-total in cents. */
+   function personOverdue(p: Person): { count: number; total: number } {
+-    return overdueCents(liveClaims(p, session.today), rates, p.grades, floor.dated, lateTerms);
++    return overdueCents(liveClaims(p, viewDay()), rates, p.grades, floor.dated, lateTerms);
+   }
+ 
+   /** The sum of figures, leaving out the single highest and single lowest when there are three or more. */
+@@ -111,12 +111,12 @@
+ 
+   /** A person's settled figures toward their score, in cents (see scoreSettledCents). */
+   function personScoreSettled(p: Person): number {
+-    return scoreSettledCents(liveClaims(p, session.today), rates, p.grades, floor.dated, lateTerms);
++    return scoreSettledCents(liveClaims(p, viewDay()), rates, p.grades, floor.dated, lateTerms);
+   }
+ 
+   /** A person's settled-total and open-total in cents (see settledOpenCents). */
+   function personSettledOpen(p: Person): { settled: number; open: number } {
+-    const own = settledOpenCents(liveClaims(p, session.today), rates, p.grades, floor.dated, lateTerms);
++    const own = settledOpenCents(liveClaims(p, viewDay()), rates, p.grades, floor.dated, lateTerms);
+     const part = shareParts.get(p.id);
+     return part ? { settled: own.settled + part.settled, open: own.open + part.open } : own;
+   }
+@@ -129,7 +129,7 @@
+ 
+   /** A person's OPEN and PENDING claims' due figures in cents by age (see agedCents). */
+   function personAged(p: Person): { upTo30: number; upTo60: number; over60: number } {
+-    return agedCents(liveClaims(p, session.today), rates, p.grades, floor.dated, lateTerms);
++    return agedCents(liveClaims(p, viewDay()), rates, p.grades, floor.dated, lateTerms);
+   }
+ 
+   // The sheet's age buckets: everyone's buckets added up, not trimmed.
+@@ -173,7 +173,7 @@
+       tag,
+       due: people.reduce((sum, p) => {
+         const own = personTags(p).includes(tag);
+-        const s = settledOpenCents(liveClaims(p, session.today).filter((c) => own || tagList(c).includes(tag)),
++        const s = settledOpenCents(liveClaims(p, viewDay()).filter((c) => own || tagList(c).includes(tag)),
+           rates, p.grades, floor.dated, lateTerms);
+         return sum + s.settled + s.open;
+       }, 0),
+@@ -188,7 +188,7 @@
+     return [...all].sort().map((month) => ({
+       month,
+       due: people.reduce((sum, p) => {
+-        const s = settledOpenCents(liveClaims(p, session.today).filter((c) => c.date.slice(0, 7) === month),
++        const s = settledOpenCents(liveClaims(p, viewDay()).filter((c) => c.date.slice(0, 7) === month),
+           rates, p.grades, floor.dated, lateTerms);
+         return sum + s.settled + s.open;
+       }, 0),
+@@ -243,9 +243,9 @@
+   function poolMemberHeld(m: PoolMember): boolean {
+     if (m.personId === null) return false;
+     const p = people.find((x) => x.id === m.personId);
+-    return p ? p.holds.some((h) => holdCovers(h, session.today)) : m.held;
++    return p ? p.holds.some((h) => holdCovers(h, viewDay())) : m.held;
+   }
+-  let cutTotals = $derived(personCutTotals(pools, { retired: poolMemberRetired, held: poolMemberHeld, today: session.today }));
++  let cutTotals = $derived(personCutTotals(pools, { retired: poolMemberRetired, held: poolMemberHeld, today: viewDay() }));
+   let cutTotal = $derived(people.reduce((sum, p) => sum + (cutTotals.get(p.id) ?? 0), 0));
+ 
+   /** A person's patrons as <name> <share>, sorted by name, comma and space separated. */
+@@ -254,7 +254,7 @@
+       .map(({ id, share }) => {
+         const patron = people.find((x) => x.id === id);
+         return patron === undefined ? undefined
+-          : { name: patron.name, text: `${nameWithGrade(patron, session.today)} ${money(share)}` };
++          : { name: patron.name, text: `${nameWithGrade(patron, viewDay())} ${money(share)}` };
+       })
+       .filter((n): n is { name: string; text: string } => n !== undefined)
+       .sort((a, b) => a.name.localeCompare(b.name))
+@@ -264,7 +264,7 @@
+ 
+   /** The first day of the 90 days up to and including the sheet's today (YYYY-MM-DD). */
+   let backingFrom = $derived.by(() => {
+-    const d = new Date(session.today + 'T00:00:00Z');
++    const d = new Date(viewDay() + 'T00:00:00Z');
+     d.setUTCDate(d.getUTCDate() - 89);
+     return d.toISOString().slice(0, 10);
+   });
+@@ -278,7 +278,7 @@
+       if (!patron) return sum;
+       const figure = patron.claims
+         .filter((c) => c.status === 'SETTLED' && c.settledDue !== null
+-          && c.date >= backingFrom && c.date <= session.today)
++          && c.date >= backingFrom && c.date <= viewDay())
+         .reduce((s, c) => s + cents(c.settledDue as string), 0);
+       return sum + shareOf(figure, share);
+     }, 0);
+@@ -1176,8 +1176,8 @@
+ <Pools {people} {crews} bind:pools />
+ <Crews {people} {personDue} bind:crews />
+ <Summary {people} {periods} {statuses} {tagDue} {monthDue} {gradeToday} {personDue}
+-  personActive={(p) => isActive(p, session.today)}
+-  reviewLateCount={people.reduce((n, p) => n + p.claims.filter((c) => reviewLate(c, session.today, reviewSla)).length, 0)}
++  personActive={(p) => isActive(p, viewDay())}
++  reviewLateCount={people.reduce((n, p) => n + p.claims.filter((c) => reviewLate(c, viewDay(), reviewSla)).length, 0)}
+   periodDue={(pd) => periodDueCents(pd, people, rates, floor.dated, lateTerms)} />
+ <Duplicates {people} />
+ <ClassicSummary {periods} dueTotal={classicDueTotal}
+@@ -1399,7 +1399,7 @@
+         <li data-testid="person-row-{p.id}">
+           <input type="checkbox" data-testid="person-select" aria-label="Select {p.name}"
+             checked={selectedPeople.includes(p.id)} onchange={(e) => selectPerson(p.id, e.currentTarget.checked)} />
+-          <span data-testid="person-name" style="white-space: pre">{nameWithGrade(p, session.today)}</span>
++          <span data-testid="person-name" style="white-space: pre">{nameWithGrade(p, viewDay())}</span>
+           <span data-testid="person-grade">{gradeToday(p)}</span>
+           <select data-testid="person-inline-grade" aria-label="Grade of {p.name}"
+             value={inlineGrades[p.id] ?? gradeToday(p)}
+@@ -1421,7 +1421,7 @@
+           {#if shows('terms')}<span>terms <span data-testid="person-terms">{p.terms ?? ''}</span></span>{/if}
+           {#if shows('contact')}<span>contact <span data-testid="person-contact">{p.contact ?? ''}</span></span>{/if}
+           <span>tags <span data-testid="person-tags">{personTags(p).join(', ')}</span></span>
+-          {#if shows('claimed')}<span>claimed <span data-testid="person-claimed">{fig(money(claimedCents(claimedClaims(p, session.today))))}</span></span>{/if}
++          {#if shows('claimed')}<span>claimed <span data-testid="person-claimed">{fig(money(claimedCents(claimedClaims(p, viewDay()))))}</span></span>{/if}
+           {#if shows('due-total')}<span>due <span data-testid="person-due-total">{fig(dueText(personDue(p)))}</span></span>{/if}
+           <span>cuts <span data-testid="person-cut-total">{fig(money(cutTotals.get(p.id) ?? 0))}</span></span>
+           {#each periods as pd (pd.id)}
+@@ -1451,7 +1451,7 @@
+           <ul data-testid="person-snapshots">
+             {#each p.snapshots ?? [] as line, i (i)}<li data-testid="person-snapshot-line">{line}</li>{/each}
+           </ul>
+-          <span>active <span data-testid="person-active">{isActive(p, session.today) ? 'yes' : 'no'}</span></span>
++          <span>active <span data-testid="person-active">{isActive(p, viewDay()) ? 'yes' : 'no'}</span></span>
+           {#if shows('hold')}<span>on hold <span data-testid="person-hold">{p.held ? 'yes' : 'no'}</span></span>{/if}
+           {#if shows('patrons')}<span>patrons <span data-testid="person-patrons">{patronNames(p)}</span></span>{/if}
+           {#if shows('backing')}<span>backing <span data-testid="person-backing">{fig(money(backing(p)))}</span></span>{/if}
+@@ -1486,7 +1486,7 @@
+               oninput={() => { if (rowError?.id === p.id) rowError = null; }} />
+           </label>
+           <button type="button" data-testid="person-approver-save" onclick={() => saveApprover(p)}>Set approver</button>
+-          <span>flag <span data-testid="person-flag-shown">{flagShown(p, session.today)}</span></span>
++          <span>flag <span data-testid="person-flag-shown">{flagShown(p, viewDay())}</span></span>
+           <label>
+             Flag reason
+             <input data-testid="person-flag-reason" bind:value={flagReasons[p.id]}
+diff --git a/src/main/frontend/src/components/Periods.svelte b/src/main/frontend/src/components/Periods.svelte
+index 3c7398a3..15728c6c 100644
+--- a/src/main/frontend/src/components/Periods.svelte
++++ b/src/main/frontend/src/components/Periods.svelte
+@@ -1,7 +1,7 @@
+ <script lang="ts">
+   import { fig } from '../state/locale.svelte';
+   import { floor } from '../state/floor.svelte';
+-  import { session } from '../state/session.svelte';
++  import { session, viewDay } from '../state/session.svelte';
+   import { late } from '../state/late.svelte';
+   import { HttpError } from '../api/http';
+   import { money } from '../api/claims';
+@@ -12,7 +12,7 @@
+   import { addPeriod, generatePeriods, generateFiscalYear, generateQuarters, rolloverYear, undoRollover, importOpenings, closePeriod, softClosePeriod, reopenPeriod, lockPeriod, periodDueCents, type Period } from '../api/periods';
+ 
+   // What a claim's late charge is worked out from.
+-  let lateTerms = $derived({ today: session.today, pct: late.pct, policyDate: late.policyDate, rounding: late.rounding });
++  let lateTerms = $derived({ today: viewDay(), pct: late.pct, policyDate: late.policyDate, rounding: late.rounding });
+ 
+   let { periods, people, rates, onchange }: {
+     periods: Period[];
+diff --git a/src/main/frontend/src/components/Pools.svelte b/src/main/frontend/src/components/Pools.svelte
+index 6870dc87..90c1bf18 100644
+--- a/src/main/frontend/src/components/Pools.svelte
++++ b/src/main/frontend/src/components/Pools.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts">
+   import { fig } from '../state/locale.svelte';
+-  import { session } from '../state/session.svelte';
++  import { session, viewDay } from '../state/session.svelte';
+   import { HttpError } from '../api/http';
+   import { SHARE, addPool, addPoolMember, allCuts, cutHistory, getPools, memberKey, totalHundredths, type Pool, type PoolMember } from '../api/pools';
+   import { holdCovers, type Person } from '../api/people';
+@@ -54,17 +54,17 @@
+   function held(m: PoolMember): boolean {
+     if (m.personId === null) return false;
+     const p = people.find((x) => x.id === m.personId);
+-    return p ? p.holds.some((h) => holdCovers(h, session.today)) : m.held;
++    return p ? p.holds.some((h) => holdCovers(h, viewDay())) : m.held;
+   }
+ 
+   function memberName(m: PoolMember): string {
+     return people.find((x) => x.id === m.personId)?.name ?? m.name;
+   }
+ 
+-  const poolCuts = $derived(allCuts(pools, { retired, held, today: session.today }));
++  const poolCuts = $derived(allCuts(pools, { retired, held, today: viewDay() }));
+ 
+   function total(p: Pool): number {
+-    return totalHundredths(p.members, { retired, held, today: session.today });
++    return totalHundredths(p.members, { retired, held, today: viewDay() });
+   }
+ 
+   /** Download the pools as a CSV file: pools in the order added, each one's members in the order
+diff --git a/src/main/frontend/src/components/Preview.svelte b/src/main/frontend/src/components/Preview.svelte
+new file mode 100644
+index 00000000..ae9b4ef2
+--- /dev/null
++++ b/src/main/frontend/src/components/Preview.svelte
+@@ -0,0 +1,33 @@
++<script lang="ts">
++  import { session } from '../state/session.svelte';
++
++  let date = $state('');
++  let error = $state('');
++
++  function submit(event: SubmitEvent): void {
++    event.preventDefault();
++    const wanted = date.trim();
++    if (!/^\d{4}-\d{2}-\d{2}$/.test(wanted)) {
++      error = 'Type a date (YYYY-MM-DD).';
++      return;
++    }
++    error = '';
++    session.preview = wanted;
++  }
++
++  function clear(): void {
++    error = '';
++    session.preview = '';
++  }
++</script>
++
++<form data-testid="preview-form" onsubmit={submit}>
++  <p>Preview: <span data-testid="sheet-preview">{session.preview}</span></p>
++  <label>
++    Preview as if today were
++    <input type="date" data-testid="preview-date" bind:value={date} oninput={() => (error = '')} />
++  </label>
++  <button type="submit" data-testid="preview-set">Set</button>
++  <button type="button" data-testid="preview-clear" onclick={clear}>Clear</button>
++  {#if error}<p data-testid="preview-error" role="alert">{error}</p>{/if}
++</form>
+diff --git a/src/main/frontend/src/components/Rates.svelte b/src/main/frontend/src/components/Rates.svelte
+index b166a32b..ff586fbf 100644
+--- a/src/main/frontend/src/components/Rates.svelte
++++ b/src/main/frontend/src/components/Rates.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts">
+   import { fig } from '../state/locale.svelte';
+-  import { session } from '../state/session.svelte';
++  import { session, viewDay } from '../state/session.svelte';
+   import { GRADES, type Grade, type Person } from '../api/people';
+   import { money } from '../api/claims';
+   import { DATE, PCT, importRates, rateOn, ratePreviewCents, setRate, type Late, type Rates } from '../api/rates';
+@@ -39,7 +39,7 @@
+ 
+   // The calendar: each month of the sheet's today's year, by its first day.
+   const months = $derived.by(() => {
+-    const year = session.today.slice(0, 4);
++    const year = viewDay().slice(0, 4);
+     return Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
+   });
+ 
+@@ -121,7 +121,7 @@
+   <ul data-testid="rates-list">
+     {#each GRADES as g (g)}
+       <li>
+-        Grade {g}, in force today: <span data-testid="rate-current-{g}">{fig(rateOn(rates, g, session.today) ?? 'n/a')}</span>
++        Grade {g}, in force today: <span data-testid="rate-current-{g}">{fig(rateOn(rates, g, viewDay()) ?? 'n/a')}</span>
+         <ul>
+           {#each rates.filter((r) => r.grade === g && r.level === 0) as r (r.from)}
+             <li data-testid="rate-row-{g}-{r.from ?? 'start'}">
+diff --git a/src/main/frontend/src/pages/Home.svelte b/src/main/frontend/src/pages/Home.svelte
+index c39b23d0..0986e3ed 100644
+--- a/src/main/frontend/src/pages/Home.svelte
++++ b/src/main/frontend/src/pages/Home.svelte
+@@ -6,6 +6,7 @@
+   import SheetPicker from '../components/SheetPicker.svelte';
+   import SheetToday from '../components/SheetToday.svelte';
+   import AsOf from '../components/AsOf.svelte';
++  import Preview from '../components/Preview.svelte';
+   import People from '../components/People.svelte';
+   import Settings from '../components/Settings.svelte';
+   import Delegations from '../components/Delegations.svelte';
+@@ -28,7 +29,8 @@
+   <SheetPicker />
+   {#if session.sheet}
+     <AsOf />
+-    {#key `${session.sheet}|${session.asOf}`}
++    <Preview />
++    {#key `${session.sheet}|${session.asOf}|${session.preview}`}
+       <SheetToday />
+       <Settings />
+       <Delegations />
+diff --git a/src/main/frontend/src/state/session.svelte.ts b/src/main/frontend/src/state/session.svelte.ts
+index f703ae95..81accf2b 100644
+--- a/src/main/frontend/src/state/session.svelte.ts
++++ b/src/main/frontend/src/state/session.svelte.ts
+@@ -11,6 +11,10 @@
+ //   session.asOf    // the screen's as-of date ('' for none): the sheet is shown as it stood at the end of
+ //                   // it, with it as the sheet's today, and every change is refused; belongs to this
+ //                   // signed-in user's screen, kept across sheet loads
++//   session.preview // the screen's preview date ('' for none): every figure is shown as if the sheet's today
++//                   // were it, over the sheet's current records; changes still use the sheet's real today
++//                   // (session.today). Belongs to this signed-in user's screen, kept across sheet loads
++//   viewDay()       // the date the screen's figures are worked out on: the preview date, else the sheet's today
+ //   session.showRetired // whether retired people are listed; belongs to the screen, kept across sheet loads
+ //   session.sortBy  // how the people list is ordered on screen: 'added' (list order), 'name', 'grade' or
+ //                   // 'due-total'; belongs to this user's screen only, kept across sheet loads
+@@ -20,7 +24,7 @@ import { locale } from './locale.svelte';
+ export type SortKey = 'added' | 'name' | 'grade' | 'due-total';
+ 
+ export const session = $state<{ user: string; sheet: string; shownSheet: string; today: string; archived: boolean; lastSettleBatch: number;
+-  asOf: string; showRetired: boolean; sortBy: SortKey }>({ user: '', sheet: '', shownSheet: '', today: '', archived: false, lastSettleBatch: 0, asOf: '', showRetired: false, sortBy: 'added' });
++  asOf: string; preview: string; showRetired: boolean; sortBy: SortKey }>({ user: '', sheet: '', shownSheet: '', today: '', archived: false, lastSettleBatch: 0, asOf: '', preview: '', showRetired: false, sortBy: 'added' });
+ 
+ export function signIn(name: string): void {
+   session.user = name.trim();
+@@ -30,5 +34,11 @@ export function signIn(name: string): void {
+   session.archived = false;
+   session.lastSettleBatch = 0;
+   session.asOf = '';
++  session.preview = '';
+   locale.value = 'en'; // until the user's own saved locale is read
+ }
++
++/** The date the screen's figures are worked out on: the preview date while one is set, else the sheet's today. */
++export function viewDay(): string {
++  return session.asOf ? session.today : session.preview || session.today; // an as-of view shows its own date
++}
+diff --git a/src/main/java/net/officefloor/hq/app/History.java b/src/main/java/net/officefloor/hq/app/History.java
+index db3a4900..a4e2c30a 100644
+--- a/src/main/java/net/officefloor/hq/app/History.java
++++ b/src/main/java/net/officefloor/hq/app/History.java
+@@ -341,6 +341,78 @@ public final class History implements org.h2.api.Trigger {
+         }
+     }
+ 
++    /**
++     * A connection that sees the sheet as it stands now (every row it holds, and the rates of the
++     * sheets its grades fall back on, as they stand now) but with a date as the sheet's today: the
++     * app's ordinary queries then read the sheet's current records as if its today were that date.
++     * Read only; the copy is rolled back when it is closed, so nothing is ever kept in {@code ASOF}.
++     */
++    static AsOf preview(String sheet, LocalDate date) throws SQLException {
++        Connection c = Database.dataSource().getConnection();
++        try {
++            c.setAutoCommit(false);
++            for (String table : TABLES) {
++                List<String> cols = COLUMNS.get(table);
++                String where = table.equals(SHEET) ? "id = ?"
++                        : cols.contains("SHEET_ID") ? "sheet_id = ?"
++                        : "period_id IN (SELECT id FROM PUBLIC.period WHERE sheet_id = ?)";
++                copyRows(c, table, where, sheet);
++            }
++            try (PreparedStatement ps = c.prepareStatement("UPDATE " + SCHEMA + ".sheet SET today = ? WHERE id = ?")) {
++                ps.setDate(1, Date.valueOf(date));
++                ps.setString(2, sheet);
++                ps.executeUpdate();
++            }
++            // The sheets whose rates its grades fall back on (see SettingsController.rateChain): each
++            // one's row and its rates as they stand now.
++            List<String> chain = new ArrayList<>();
++            String start = sheet;
++            while (start != null && !chain.contains(start)) {
++                chain.add(start);
++                String at = start;
++                for (int level = 0; level < SettingsController.PARENT_LEVELS; level++) {
++                    String parent = column(c, at, "parent_id");
++                    if (parent == null || parent.equals(start) || chain.contains(parent)) {
++                        break;
++                    }
++                    chain.add(parent);
++                    copySheetNow(c, parent);
++                    at = parent;
++                }
++                start = column(c, start, "cloned_from");
++                if (start != null && !chain.contains(start)) {
++                    copySheetNow(c, start);
++                }
++            }
++            try (Statement st = c.createStatement()) {
++                st.execute("SET SCHEMA " + SCHEMA);
++            }
++            return new AsOf(c);
++        } catch (RuntimeException | SQLException e) {
++            close(c);
++            throw e;
++        }
++    }
++
++    /** Copies the rows of a table matching a condition on the sheet, as they stand now, into the view. */
++    private static void copyRows(Connection c, String table, String where, String sheet) throws SQLException {
++        List<String> cols = COLUMNS.get(table);
++        String list = "\"" + String.join("\", \"", cols) + "\"";
++        try (PreparedStatement ps = c.prepareStatement("INSERT INTO " + SCHEMA + ".\"" + table + "\" (" + list
++                + ") SELECT " + list + " FROM PUBLIC.\"" + table + "\" WHERE " + where)) {
++            ps.setString(1, sheet);
++            ps.executeUpdate();
++        }
++    }
++
++    /** Copies another sheet's row and its rates, as they stand now, into the view. */
++    private static void copySheetNow(Connection c, String other) throws SQLException {
++        copyRows(c, SHEET, "id = ?", other);
++        if (KEYS.containsKey("RATE")) {
++            copyRows(c, "RATE", "sheet_id = ?", other);
++        }
++    }
++
+     /** Replays into {@code ASOF} the sheet's rates as they stood at the end of the date. */
+     /** A column of a sheet's row in the view; null when the sheet is not there. */
+     private static String column(Connection c, String sheet, String column) throws SQLException {
+@@ -426,7 +498,15 @@ public final class History implements org.h2.api.Trigger {
+      * forgets the view (see {@link #asOf}).
+      */
+     static Connection view(String sheet, LocalDate date) throws SQLException {
+-        AsOf then = asOf(sheet, date);
++        return proxy(asOf(sheet, date));
++    }
++
++    /** The sheet as it stands now with a date as its today (see {@link #preview}), as a plain connection to read through. */
++    static Connection previewView(String sheet, LocalDate date) throws SQLException {
++        return proxy(preview(sheet, date));
++    }
++
++    private static Connection proxy(AsOf then) {
+         Connection c = then.connection();
+         return (Connection) java.lang.reflect.Proxy.newProxyInstance(Connection.class.getClassLoader(),
+                 new Class<?>[] {Connection.class}, (proxy, method, args) -> {
+diff --git a/src/main/java/net/officefloor/hq/app/SearchController.java b/src/main/java/net/officefloor/hq/app/SearchController.java
+index a77f28fa..2b9afada 100644
+--- a/src/main/java/net/officefloor/hq/app/SearchController.java
++++ b/src/main/java/net/officefloor/hq/app/SearchController.java
+@@ -36,26 +36,39 @@ public final class SearchController {
+             List<String> sheets = new ArrayList<>();
+             sheets.add(sheet);
+             sheets.addAll(new java.util.TreeSet<>(PersonController.treeSheets(c, sheet)));
++            // The screen's preview date, when set, is the searched sheet's today for its own figures.
++            java.time.LocalDate preview = SheetController.preview(ctx);
+             for (String at : sheets) {
+-                Set<Long> matched = matching(c, at, needle);
+-                Rollup.Snapshot figures = Rollup.snapshot(c, at);
+-                if (figures.people().isEmpty()) {
+-                    continue;
+-                }
+-                java.time.LocalDate today = SheetController.today(c, at);
+-                Map<Long, List<PersonController.GradeFrom>> grades = PersonController.gradesByPerson(c, at);
+-                for (Map.Entry<Long, Rollup.Figures> e : figures.people().entrySet()) {
+-                    if (matched.contains(e.getKey())) {
+-                        String grade = PersonController.gradeOn(grades.getOrDefault(e.getKey(), List.of()), today);
+-                        String name = e.getValue().name() + (grade == null ? "" : " (" + grade + ")");
+-                        lines.add(new Line(at, name, e.getValue().dueTotal()));
++                if (preview != null && at.equals(sheet)) {
++                    try (History.AsOf view = History.preview(at, preview)) {
++                        addLines(view.connection(), at, needle, lines);
+                     }
++                } else {
++                    addLines(c, at, needle, lines);
+                 }
+             }
+         }
+         ctx.json(lines);
+     }
+ 
++    /** Adds the lines of one sheet's matching people, in list order. */
++    private static void addLines(Connection c, String at, String needle, List<Line> lines) throws SQLException {
++        Set<Long> matched = matching(c, at, needle);
++        Rollup.Snapshot figures = Rollup.snapshot(c, at);
++        if (figures.people().isEmpty()) {
++            return;
++        }
++        java.time.LocalDate today = SheetController.today(c, at);
++        Map<Long, List<PersonController.GradeFrom>> grades = PersonController.gradesByPerson(c, at);
++        for (Map.Entry<Long, Rollup.Figures> e : figures.people().entrySet()) {
++            if (matched.contains(e.getKey())) {
++                String grade = PersonController.gradeOn(grades.getOrDefault(e.getKey(), List.of()), today);
++                String name = e.getValue().name() + (grade == null ? "" : " (" + grade + ")");
++                lines.add(new Line(at, name, e.getValue().dueTotal()));
++            }
++        }
++    }
++
+     /** The ids of the sheet's people whose name or an alias contains the text (lower-cased). */
+     private static Set<Long> matching(Connection c, String sheet, String needle) throws SQLException {
+         Set<Long> ids = new HashSet<>();
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index b594bfec..4b0b9da6 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -32,6 +32,46 @@ public final class SheetController {
+      */
+     static final String ASOF_HEADER = "X-As-Of";
+ 
++    /**
++     * The preview date of the signed-in user's screen, sent by the front end with its reads while it
++     * is set: reads then see the sheet's current records as if its today were that date (see
++     * {@link History#preview}). Changes take no notice of it: they use the sheet's real today.
++     */
++    static final String PREVIEW_HEADER = "X-Preview";
++
++    /**
++     * How a request's screen shows sheets: as they stand now (both null), as they stood at the end of
++     * an as-of date, or as they stand now previewed with a date as their today. An as-of date wins.
++     */
++    record Showing(LocalDate asOf, LocalDate preview) {
++        boolean now() {
++            return asOf == null && preview == null;
++        }
++
++        /** A view of the sheet as shown; only when not {@link #now()}. Close it when done. */
++        History.AsOf open(String sheet) throws SQLException {
++            return asOf != null ? History.asOf(sheet, asOf) : History.preview(sheet, preview);
++        }
++    }
++
++    /** How a request's screen shows sheets. */
++    static Showing showing(Context ctx) {
++        return new Showing(asOf(ctx), preview(ctx));
++    }
++
++    /** The preview date of a request, or null when the screen has none. */
++    static LocalDate preview(Context ctx) {
++        String raw = ctx.header(PREVIEW_HEADER);
++        if (raw == null || raw.isBlank()) {
++            return null;
++        }
++        try {
++            return LocalDate.parse(raw.trim());
++        } catch (DateTimeParseException e) {
++            throw new BadRequestResponse("the preview date must be a date (YYYY-MM-DD)");
++        }
++    }
++
+     private SheetController() {
+     }
+ 
+@@ -68,11 +108,16 @@ public final class SheetController {
+ 
+     /**
+      * A connection to read the sheet through: as it stood at the end of the request's as-of date
+-     * (see {@link History#view}), or as it stands now. Close it when done.
++     * (see {@link History#view}), as it stands now with the request's preview date as its today (see
++     * {@link History#previewView}), or as it stands now. Close it when done.
+      */
+     static Connection reading(Context ctx, String sheet) throws SQLException {
+         LocalDate asOf = asOf(ctx);
+-        return asOf == null ? Database.dataSource().getConnection() : History.view(sheet, asOf);
++        if (asOf != null) {
++            return History.view(sheet, asOf);
++        }
++        LocalDate preview = preview(ctx);
++        return preview == null ? Database.dataSource().getConnection() : History.previewView(sheet, preview);
+     }
+ 
+     /** The sheet's today: the date to use for every date-dependent decision on the sheet. */
+@@ -125,12 +170,12 @@ public final class SheetController {
+             }
+         }
+ 
+-        void add(Connection c, String sheet, LocalDate asOf, Rollup.Snapshot figures) throws SQLException {
+-            if (asOf == null) {
++        void add(Connection c, String sheet, Showing asOf, Rollup.Snapshot figures) throws SQLException {
++            if (asOf.now()) {
+                 add(c, sheet, figures);
+                 return;
+             }
+-            try (History.AsOf then = History.asOf(sheet, asOf)) {
++            try (History.AsOf then = asOf.open(sheet)) {
+                 add(then.connection(), sheet, figures);
+             }
+         }
+@@ -224,13 +269,13 @@ public final class SheetController {
+     }
+ 
+     /** As {@link #addBreakdown(Connection, String, Rollup.Snapshot, java.util.Map, java.util.Map)}, as of a date. */
+-    private static void breakdown(Connection c, String sheet, LocalDate asOf, Rollup.Snapshot figures,
++    private static void breakdown(Connection c, String sheet, Showing asOf, Rollup.Snapshot figures,
+             java.util.Map<String, Long> gradeDue, java.util.Map<String, Long> statusCounts) throws SQLException {
+-        if (asOf == null) {
++        if (asOf.now()) {
+             addBreakdown(c, sheet, figures, gradeDue, statusCounts);
+             return;
+         }
+-        try (History.AsOf then = History.asOf(sheet, asOf)) {
++        try (History.AsOf then = asOf.open(sheet)) {
+             addBreakdown(then.connection(), sheet, figures, gradeDue, statusCounts);
+         }
+     }
+@@ -261,7 +306,7 @@ public final class SheetController {
+         TREE_STATUSES.forEach(st -> descendantCounts.put(st, 0L));
+         long descendantOverdue = 0;
+         try (Connection c = Database.dataSource().getConnection()) {
+-            LocalDate asOf = asOf(ctx);
++            Showing asOf = showing(ctx);
+             Rollup.Snapshot own = figures(c, id, asOf);
+             breakdown(c, id, asOf, own, gradeDue, statusCounts);
+             if ("true".equals(ctx.queryParam("self"))) {
+@@ -326,7 +371,7 @@ public final class SheetController {
+                 }
+                 if (exists) {
+                     TREE_GRADES.forEach(g -> gradeDue.put(g, 0L));
+-                    LocalDate asOf = asOf(ctx);
++                    Showing asOf = showing(ctx);
+                     breakdown(c, other, asOf, figures(c, other, asOf), gradeDue, new java.util.HashMap<>());
+                 }
+             }
+@@ -335,11 +380,11 @@ public final class SheetController {
+     }
+ 
+     /** A sheet's figures as it shows them now, or as it stood at the end of an as-of date. */
+-    private static Rollup.Snapshot figures(Connection c, String sheet, LocalDate asOf) throws SQLException {
+-        if (asOf == null) {
++    private static Rollup.Snapshot figures(Connection c, String sheet, Showing asOf) throws SQLException {
++        if (asOf.now()) {
+             return Rollup.snapshot(c, sheet);
+         }
+-        try (History.AsOf then = History.asOf(sheet, asOf)) {
++        try (History.AsOf then = asOf.open(sheet)) {
+             return Rollup.snapshot(then.connection(), sheet);
+         }
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/StatementController.java b/src/main/java/net/officefloor/hq/app/StatementController.java
+index 05872712..5154cac9 100644
+--- a/src/main/java/net/officefloor/hq/app/StatementController.java
++++ b/src/main/java/net/officefloor/hq/app/StatementController.java
+@@ -191,6 +191,15 @@ public final class StatementController {
+             }
+             bound.put(claim.id(), shown);
+         }
++        // As on screen (see Rollup#snapshot): the person's parts of claims shared with them, less the
++        // parts of their own claims shared with others, count in their due-total.
++        long[] part = Rollup.shareParts(ClaimController.claimsByPerson(c, sheet), PersonController.gradesByPerson(c, sheet),
++                rates, PersonController.holdsByPerson(c, sheet), PersonController.retiredOn(c, sheet, today), floor, late)
++                .get(personId);
++        if (part != null) {
++            kept = kept || part[2] > 0;
++            total += part[0];
++        }
+         // As on screen: n/a when the grade in force today has no rate today, unless a counting claim has a figure.
+         BigDecimal dueTotal = !kept && rateOn(ratesFor(rates, grades, today), today) == null
+                 ? null
