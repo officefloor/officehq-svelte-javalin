@@ -1,0 +1,95 @@
+diff --git a/src/main/frontend/src/api/people.ts b/src/main/frontend/src/api/people.ts
+index 0c425921..76a9b499 100644
+--- a/src/main/frontend/src/api/people.ts
++++ b/src/main/frontend/src/api/people.ts
+@@ -119,6 +119,12 @@ export function liveClaims(p: Person, today: string): Claim[] {
+     || !((c.status === 'OPEN' || c.status === 'PENDING') && (retired || c.held || p.holds.some((h) => holdCovers(h, c.date))))));
+ }
+ 
++/** A person's claims that count toward claimed on the sheet's today: as liveClaims, except that a hold
++ *  (the person's or the claim's) does not take a claim out — only the due figures leave while held. */
++export function claimedClaims(p: Person, today: string): Claim[] {
++  return liveClaims({ ...p, holds: [], claims: p.claims.map((c) => (c.held ? { ...c, held: false } : c)) }, today);
++}
++
+ /** How many days up to and including the sheet's today a claim's date may lie in for the person to be active. */
+ export const ACTIVE_DAYS = 30;
+ 
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 9d8afe08..13e442e8 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -4,7 +4,7 @@
+   import { downloadCsv } from '../lib/csv';
+   import { session } from '../state/session.svelte';
+   import { HttpError } from '../api/http';
+-  import { GRADES, addAlias, bulkGrade, bulkRetire, gradeOn, isActive, addPatron, addPerson, importPeople, cancelStatement, flagPerson, flagShown, holdCovers, holdPerson, liveClaims, listPeople, mergePerson, movePerson, personTags, transferPerson, undoTransfer, patronShares, shareOf, quickAdd, retirePerson, unretirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
++  import { GRADES, addAlias, bulkGrade, bulkRetire, gradeOn, isActive, addPatron, addPerson, importPeople, cancelStatement, flagPerson, flagShown, holdCovers, holdPerson, liveClaims, claimedClaims, listPeople, mergePerson, movePerson, personTags, transferPerson, undoTransfer, patronShares, shareOf, quickAdd, retirePerson, unretirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
+   import { AMOUNT, reviewLate, bulkOpen, bulkReassign, bulkRedate, bulkSettle, cents, listTags, pasteClaims, claimedCents, money, statusCounts, tagList, type BulkOpened, type BulkReassigned, type BulkRedated, type BulkSettled, type Claim } from '../api/claims';
+   import { selection } from '../state/selection.svelte';
+   import { agedCents, claimDueCents, DATE, dueText, listRates, overdueCents, personDueCents, settledOpenCents, type Rates as GradeRates } from '../api/rates';
+@@ -48,7 +48,7 @@
+   let descendants = $state<DescendantFigures>({ sheets: 0, peopleCount: 0, dueTotal: 0, overdueTotal: 0 });
+   // What a claim's late charge is worked out from.
+   let lateTerms = $derived({ today: session.today, pct: late.pct, policyDate: late.policyDate, rounding: late.rounding });
+-  let claimedTotal = $derived(people.reduce((sum, p) => sum + claimedCents(liveClaims(p, session.today)), 0));
++  let claimedTotal = $derived(people.reduce((sum, p) => sum + claimedCents(claimedClaims(p, session.today)), 0));
+ 
+   /** The grade a person has in force on the sheet's today: the one their row shows. */
+   function gradeToday(p: Person): Grade {
+@@ -1252,7 +1252,7 @@
+           {#if shows('terms')}<span>terms <span data-testid="person-terms">{p.terms ?? ''}</span></span>{/if}
+           {#if shows('contact')}<span>contact <span data-testid="person-contact">{p.contact ?? ''}</span></span>{/if}
+           <span>tags <span data-testid="person-tags">{personTags(p).join(', ')}</span></span>
+-          {#if shows('claimed')}<span>claimed <span data-testid="person-claimed">{fig(money(claimedCents(liveClaims(p, session.today))))}</span></span>{/if}
++          {#if shows('claimed')}<span>claimed <span data-testid="person-claimed">{fig(money(claimedCents(claimedClaims(p, session.today))))}</span></span>{/if}
+           {#if shows('due-total')}<span>due <span data-testid="person-due-total">{fig(dueText(personDue(p)))}</span></span>{/if}
+           <span>cuts <span data-testid="person-cut-total">{fig(money(cutTotals.get(p.id) ?? 0))}</span></span>
+           {#each periods as pd (pd.id)}
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index ab654f57..9cc70131 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -1123,6 +1123,21 @@ public final class PersonController {
+         return claim.stated() || (!retired && !claim.held() && holds.stream().noneMatch(h -> h.covers(claim.date())));
+     }
+ 
++    /** Whether a claim of a person counts toward claimed: as {@link #countsLive}, except that a hold
++     *  (the person's or the claim's) does not take it out. */
++    static boolean countsClaimed(ClaimController.Claim claim, boolean retired) {
++        if (claim.deferred()) {
++            return false;
++        }
++        if (claim.status().equals("SETTLED")) {
++            return true;
++        }
++        if (!claim.status().equals("OPEN") && !claim.status().equals("PENDING")) {
++            return false;
++        }
++        return claim.stated() || !retired;
++    }
++
+     /**
+      * Each person on the sheet whose retirement date the sheet's today has reached (today on or after
+      * it): their OPEN and PENDING claims not bound by a statement leave the live totals, as a hold's do.
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index cbe1b84c..4baaf580 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -142,12 +142,13 @@ public final class Rollup {
+                     long overdue = 0;
+                     boolean kept = false;
+                     for (ClaimController.Claim claim : claims.getOrDefault(id, List.of())) {
++                        // A hold (the person's or the claim's) leaves claimed alone; only the due figures leave.
++                        if (claim.corrects() == null && PersonController.countsClaimed(claim, retired.contains(id))) {
++                            claimed += toCents(new BigDecimal(claim.amount()));
++                        }
+                         if (!PersonController.countsLive(claim, holds.getOrDefault(id, List.of()), retired.contains(id))) {
+                             continue;
+                         }
+-                        if (claim.corrects() == null) {
+-                            claimed += toCents(new BigDecimal(claim.amount()));
+-                        }
+                         BigDecimal figure = StatementController.due(claim, rates, personGrades, floor, late);
+                         if (figure != null) {
+                             kept = true;
