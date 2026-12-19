@@ -1665,6 +1665,66 @@ public final class ClaimController {
                 date, number, " old=" + old + " new=" + date);
     }
 
+    /** The request body of setting a due-by: the claim's new due-by. */
+    public record DueByBody(String dueBy) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/due-by — a steward sets a DRAFT, OPEN or PENDING claim's
+     * due-by directly. A due-by set this way stays as set: a holiday added later does not move it. Its
+     * overdue, late charge, grace and period follow the set date. Refused, writing nothing: by anyone but
+     * a steward (403); a claim in any other status (409); a claim whose old or new due-by is in a closed
+     * period (423); a due-by that is not a date (400).
+     */
+    public static void setDueBy(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = SheetController.sheetId(ctx);
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        DueByBody body = ctx.body().isBlank() ? null : ctx.bodyAsClass(DueByBody.class);
+        String text = body == null || body.dueBy() == null ? "" : body.dueBy().trim();
+        LocalDate dueBy;
+        try {
+            dueBy = LocalDate.parse(text);
+        } catch (DateTimeParseException e) {
+            throw new BadRequestResponse("the due-by must be a date (yyyy-mm-dd)");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+                    throw new ForbiddenResponse("only a steward can set a claim's due-by");
+                }
+                Claim before = requireClaim(c, sheet, claimId);
+                if (!List.of("DRAFT", "OPEN", "PENDING").contains(before.status())) {
+                    throw new ConflictResponse("only a draft, open or pending claim can have its due-by set");
+                }
+                LocalDate old = LocalDate.parse(before.dueBy());
+                PeriodController.requireOpenOn(c, sheet, old);
+                PeriodController.requireOpenOn(c, sheet, dueBy);
+                String personName = requirePerson(c, sheet, before.personId());
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE claim SET due_by = ?, due_by_set = TRUE WHERE id = ? AND sheet_id = ? "
+                                + "AND status IN ('DRAFT', 'OPEN', 'PENDING')")) {
+                    ps.setDate(1, Date.valueOf(dueBy));
+                    ps.setLong(2, claimId);
+                    ps.setString(3, sheet);
+                    if (ps.executeUpdate() == 0) {
+                        throw new ConflictResponse("only a draft, open or pending claim can have its due-by set");
+                    }
+                }
+                Audit.record(auditLine("CLAIM_DUE_BY_SET", sheet, user, personName, new BigDecimal(before.amount()),
+                        LocalDate.parse(before.date()), before.number(), " old=" + old + " new=" + dueBy));
+                c.commit();
+                ctx.json(requireClaim(c, sheet, claimId));
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(true);
+            }
+        }
+    }
+
     /** The request body of a bulk re-date: the claims selected and their new date (blank for the sheet's today). */
     public record BulkRedateBody(List<Long> claimIds, String date) {
     }

@@ -284,6 +284,11 @@ export function redateClaim(sheet: string, id: number, date: string): Promise<Cl
   return postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/redate`, { date });
 }
 
+/** Set a DRAFT, OPEN or PENDING claim's due-by directly (a steward only); a holiday added later does not move it. */
+export function setClaimDueBy(sheet: string, id: number, dueBy: string): Promise<Claim> {
+  return postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/due-by`, { dueBy });
+}
+
 /** Re-settle a SETTLED claim (a steward only): its due is frozen again at today's figure. */
 export function resettleClaim(sheet: string, id: number): Promise<Claim> {
   return postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/resettle`, {});

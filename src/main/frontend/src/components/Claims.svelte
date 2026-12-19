@@ -10,7 +10,7 @@
   import { HttpError } from '../api/http';
   import { getClaimTimeline } from '../api/audit';
   import {
-    AMOUNT, CLAIM_AMOUNT, addClaim, deferClaim, remindClaim, waiveClaim, holdClaim, assignReviewClaim, deferred, dueBy, overdue, reviewLate, pendingLate, changeClaimStatus, redateClaim, resettleClaim, splitClaim, settlePartClaim, addClaimProof, PROOF_KINDS, type ProofKind, addClaimComment, addClaimLine, updateClaim, lockClaim, unlockClaim, lockedBy, refTaken, tagList, shareClaim, sharesText, type Claim, type ClaimAction,
+    AMOUNT, CLAIM_AMOUNT, addClaim, deferClaim, remindClaim, waiveClaim, holdClaim, assignReviewClaim, deferred, dueBy, overdue, reviewLate, pendingLate, changeClaimStatus, redateClaim, setClaimDueBy, resettleClaim, splitClaim, settlePartClaim, addClaimProof, PROOF_KINDS, type ProofKind, addClaimComment, addClaimLine, updateClaim, lockClaim, unlockClaim, lockedBy, refTaken, tagList, shareClaim, sharesText, type Claim, type ClaimAction,
   } from '../api/claims';
   import { claimDueCents, dueText, type Rates } from '../api/rates';
   import { reassignClaim, type GradeFrom, type Person } from '../api/people';
@@ -537,6 +537,32 @@
     }
   }
 
+  /** The new due-by typed for each claim, by claim id. */
+  let dueByDates = $state<Record<number, string>>({});
+
+  // The server decides who may set a due-by (a steward) and whether the claim and dates allow it.
+  async function setDueBy(c: Claim): Promise<void> {
+    actionError = null;
+    try {
+      const saved = await setClaimDueBy(session.sheet, c.id, (dueByDates[c.id] ?? '').trim());
+      delete dueByDates[c.id];
+      onchange(claims.map((x) => (x.id === saved.id ? saved : x)));
+    } catch (e) {
+      actionError = {
+        id: c.id,
+        message: e instanceof HttpError && e.status === 403
+          ? 'Only a steward can set a claim\'s due-by.'
+          : e instanceof HttpError && e.status === 409
+          ? 'Only a draft, open or pending claim can have its due-by set.'
+          : e instanceof HttpError && e.status === 423
+          ? 'That due-by is in a closed period.'
+          : e instanceof HttpError && e.status === 400
+          ? 'Type a valid date.'
+          : 'Could not set this claim\'s due-by.',
+      };
+    }
+  }
+
   // The server decides who may re-settle and whether the claim allows it, as for a status change.
   async function resettle(c: Claim): Promise<void> {
     actionError = null;
@@ -904,6 +930,9 @@
         <input type="date" data-testid="claim-date-new" aria-label="New date"
           bind:value={() => redateDates[c.id] ?? '', (v) => { redateDates[c.id] = v; if (actionError?.id === c.id) actionError = null; }} />
         <button type="button" data-testid="claim-redate" onclick={() => redate(c)}>Re-date</button>
+        <input type="date" data-testid="claim-due-by-new" aria-label="New due-by"
+          bind:value={() => dueByDates[c.id] ?? '', (v) => { dueByDates[c.id] = v; if (actionError?.id === c.id) actionError = null; }} />
+        <button type="button" data-testid="claim-set-due-by" onclick={() => setDueBy(c)}>Set due-by</button>
         <input data-testid="claim-split-amount" inputmode="decimal" aria-label="Amount to split off"
           bind:value={() => splitAmounts[c.id] ?? '', (v) => { splitAmounts[c.id] = v; if (actionError?.id === c.id) actionError = null; }} />
         <button type="button" data-testid="claim-split" onclick={() => split(c)}>Split</button>
