@@ -1,0 +1,117 @@
+diff --git a/src/main/frontend/src/api/people.ts b/src/main/frontend/src/api/people.ts
+index 76a9b499..c51f6b16 100644
+--- a/src/main/frontend/src/api/people.ts
++++ b/src/main/frontend/src/api/people.ts
+@@ -22,6 +22,12 @@ export function gradeOn(grades: GradeFrom[], date: string): Grade | undefined {
+   return best?.grade;
+ }
+ 
++/** How the screen shows a person's name: `<name> (<grade in force on the date>)`. Exports, audit
++ *  lines, the import and paste boxes and the selects of names keep the plain name. */
++export function nameWithGrade(p: Person, date: string): string {
++  return `${p.name} (${gradeOn(p.grades, date) ?? p.grade})`;
++}
++
+ /** A hold of a person: from a date to an optional to-date (inclusive). Their OPEN and PENDING
+  *  claims dated within it count in no live total, unless a statement binds them. */
+ export interface Hold {
+diff --git a/src/main/frontend/src/components/Crews.svelte b/src/main/frontend/src/components/Crews.svelte
+index d8f954f7..527d0c80 100644
+--- a/src/main/frontend/src/components/Crews.svelte
++++ b/src/main/frontend/src/components/Crews.svelte
+@@ -4,7 +4,7 @@
+   import { HttpError } from '../api/http';
+   import { addCrew, addCrewMember, crewDueCents, getCrews, type Crew } from '../api/crews';
+   import { money } from '../api/claims';
+-  import type { Person } from '../api/people';
++  import { nameWithGrade, type Person } from '../api/people';
+ 
+   let { people, personDue, crews = $bindable([]) }: {
+     people: Person[];
+@@ -42,6 +42,12 @@
+     return people.find((p) => p.id === id)?.name ?? fallback ?? '';
+   }
+ 
++  /** The crew lead as the screen shows a name: with their grade in force on the sheet's today. */
++  function leadName(id: number | null, fallback: string | null): string {
++    const p = id === null ? undefined : people.find((x) => x.id === id);
++    return p ? nameWithGrade(p, session.today) : nameOf(id, fallback);
++  }
++
+   function due(id: number): number | null {
+     const p = people.find((x) => x.id === id);
+     return p ? personDue(p) : null;
+@@ -109,7 +115,7 @@
+     {#each crews as crew (crew.id)}
+       <li data-testid={`crew-row-${crew.name}`}>
+         <strong data-testid="crew-name">{crew.name}</strong>
+-        <span>lead <span data-testid="crew-lead">{nameOf(crew.leadId, crew.lead)}</span></span>
++        <span>lead <span data-testid="crew-lead">{leadName(crew.leadId, crew.lead)}</span></span>
+         <span>due <span data-testid="crew-due-total">{fig(money(crewDueCents(crew, due)))}</span></span>
+         <ul>
+           {#each crew.members as m (m.personId)}
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 8b789857..67430a33 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -4,7 +4,7 @@
+   import { downloadCsv } from '../lib/csv';
+   import { session } from '../state/session.svelte';
+   import { HttpError } from '../api/http';
+-  import { GRADES, addAlias, bulkGrade, bulkRetire, gradeOn, isActive, addPatron, addPerson, importPeople, cancelStatement, flagPerson, flagShown, holdCovers, holdPerson, liveClaims, claimedClaims, listPeople, mergePerson, movePerson, personTags, transferPerson, undoTransfer, patronShares, shareOf, quickAdd, retirePerson, unretirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
++  import { GRADES, addAlias, bulkGrade, bulkRetire, gradeOn, nameWithGrade, isActive, addPatron, addPerson, importPeople, cancelStatement, flagPerson, flagShown, holdCovers, holdPerson, liveClaims, claimedClaims, listPeople, mergePerson, movePerson, personTags, transferPerson, undoTransfer, patronShares, shareOf, quickAdd, retirePerson, unretirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
+   import { AMOUNT, reviewLate, bulkOpen, bulkReassign, bulkRedate, bulkSettle, bulkVoid, cents, listTags, pasteClaims, claimedCents, money, statusCounts, tagList, type BulkOpened, type BulkReassigned, type BulkRedated, type BulkSettled, type BulkVoided, type Claim } from '../api/claims';
+   import { selection } from '../state/selection.svelte';
+   import { voidReasons } from '../state/voidReasons.svelte';
+@@ -192,8 +192,9 @@
+   function patronNames(p: Person): string {
+     return patronShares(p.patrons)
+       .map(({ id, share }) => {
+-        const name = people.find((x) => x.id === id)?.name;
+-        return name === undefined ? undefined : { name, text: `${name} ${money(share)}` };
++        const patron = people.find((x) => x.id === id);
++        return patron === undefined ? undefined
++          : { name: patron.name, text: `${nameWithGrade(patron, session.today)} ${money(share)}` };
+       })
+       .filter((n): n is { name: string; text: string } => n !== undefined)
+       .sort((a, b) => a.name.localeCompare(b.name))
+@@ -1270,7 +1271,7 @@
+         <li data-testid="person-row-{p.id}">
+           <input type="checkbox" data-testid="person-select" aria-label="Select {p.name}"
+             checked={selectedPeople.includes(p.id)} onchange={(e) => selectPerson(p.id, e.currentTarget.checked)} />
+-          <span data-testid="person-name" style="white-space: pre">{p.name}</span>
++          <span data-testid="person-name" style="white-space: pre">{nameWithGrade(p, session.today)}</span>
+           <span data-testid="person-grade">{gradeToday(p)}</span>
+           <select data-testid="person-inline-grade" aria-label="Grade of {p.name}"
+             value={inlineGrades[p.id] ?? gradeToday(p)}
+diff --git a/src/main/java/net/officefloor/hq/app/SearchController.java b/src/main/java/net/officefloor/hq/app/SearchController.java
+index 1ed982a6..a77f28fa 100644
+--- a/src/main/java/net/officefloor/hq/app/SearchController.java
++++ b/src/main/java/net/officefloor/hq/app/SearchController.java
+@@ -21,7 +21,7 @@ public final class SearchController {
+     private SearchController() {
+     }
+ 
+-    /** One line of the search: the person's sheet, their name and their due-total (two decimals or n/a). */
++    /** One line of the search: the person's sheet, their name with the grade in force on that sheet's today, and their due-total (two decimals or n/a). */
+     record Line(String sheet, String name, String dueTotal) {
+     }
+ 
+@@ -39,9 +39,16 @@ public final class SearchController {
+             for (String at : sheets) {
+                 Set<Long> matched = matching(c, at, needle);
+                 Rollup.Snapshot figures = Rollup.snapshot(c, at);
++                if (figures.people().isEmpty()) {
++                    continue;
++                }
++                java.time.LocalDate today = SheetController.today(c, at);
++                Map<Long, List<PersonController.GradeFrom>> grades = PersonController.gradesByPerson(c, at);
+                 for (Map.Entry<Long, Rollup.Figures> e : figures.people().entrySet()) {
+                     if (matched.contains(e.getKey())) {
+-                        lines.add(new Line(at, e.getValue().name(), e.getValue().dueTotal()));
++                        String grade = PersonController.gradeOn(grades.getOrDefault(e.getKey(), List.of()), today);
++                        String name = e.getValue().name() + (grade == null ? "" : " (" + grade + ")");
++                        lines.add(new Line(at, name, e.getValue().dueTotal()));
+                     }
+                 }
+             }
