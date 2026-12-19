@@ -1,0 +1,582 @@
+diff --git a/src/main/frontend/src/api/crews.ts b/src/main/frontend/src/api/crews.ts
+new file mode 100644
+index 00000000..f8eb4341
+--- /dev/null
++++ b/src/main/frontend/src/api/crews.ts
+@@ -0,0 +1,41 @@
++import { getJson, postJson } from './http';
++
++function base(sheet: string): string {
++  return `/api/sheets/${encodeURIComponent(sheet)}/crews`;
++}
++
++/** A crew member: a person of the sheet. */
++export interface CrewMember {
++  personId: number;
++  name: string;
++}
++
++export interface Crew {
++  id: number;
++  name: string;
++  /** The lead: a person of the sheet, never also a member. */
++  leadId: number;
++  lead: string;
++  /** In the order they were added. */
++  members: CrewMember[];
++}
++
++/** The sheet's crews, in the order they were added. */
++export function getCrews(sheet: string): Promise<Crew[]> {
++  return getJson<Crew[]>(base(sheet));
++}
++
++/** Add a crew (name trimmed) with a lead; answers the crews as they now are. A blank or used name is refused. */
++export function addCrew(sheet: string, name: string, leadId: number): Promise<Crew[]> {
++  return postJson<Crew[]>(base(sheet), { name, leadId });
++}
++
++/** Add a person to a crew; answers the crews as they now are. The lead, or a person already in the crew, is refused. */
++export function addCrewMember(sheet: string, crewId: number, personId: number): Promise<Crew[]> {
++  return postJson<Crew[]>(`${base(sheet)}/${crewId}/members`, { personId });
++}
++
++/** A crew's due-total in cents: the lead's and the members' due-totals added up, n/a skipped. */
++export function crewDueCents(crew: Crew, due: (personId: number) => number | null): number {
++  return [crew.leadId, ...crew.members.map((m) => m.personId)].reduce((sum, id) => sum + (due(id) ?? 0), 0);
++}
+diff --git a/src/main/frontend/src/components/Crews.svelte b/src/main/frontend/src/components/Crews.svelte
+new file mode 100644
+index 00000000..4ca4b9a5
+--- /dev/null
++++ b/src/main/frontend/src/components/Crews.svelte
+@@ -0,0 +1,145 @@
++<script lang="ts">
++  import { fig } from '../state/locale.svelte';
++  import { session } from '../state/session.svelte';
++  import { HttpError } from '../api/http';
++  import { addCrew, addCrewMember, crewDueCents, getCrews, type Crew } from '../api/crews';
++  import { money } from '../api/claims';
++  import type { Person } from '../api/people';
++
++  let { people, personDue }: { people: Person[]; personDue: (p: Person) => number | null } = $props();
++
++  const sheet = session.sheet;
++
++  let crews = $state<Crew[]>([]);
++  let name = $state('');
++  let lead = $state('');
++  let formError = $state('');
++  let saving = $state(false);
++  /** Per crew id: the person chosen to add. */
++  let chosen = $state<Record<number, string>>({});
++  /** The error shown on one crew's row. */
++  let rowError = $state<{ id: number; message: string } | null>(null);
++
++  // Re-read whenever someone joins or leaves the list (a merge moves crew memberships).
++  $effect(() => {
++    void people.length;
++    getCrews(sheet).then((c) => (crews = c)).catch(() => (formError = 'Could not load the crews.'));
++  });
++
++  function message(e: unknown, fallback: string): string {
++    if (e instanceof HttpError && e.body && typeof e.body === 'object' && 'title' in e.body) {
++      return String((e.body as { title: unknown }).title);
++    }
++    return fallback;
++  }
++
++  function nameOf(id: number, fallback: string): string {
++    return people.find((p) => p.id === id)?.name ?? fallback;
++  }
++
++  function due(id: number): number | null {
++    const p = people.find((x) => x.id === id);
++    return p ? personDue(p) : null;
++  }
++
++  async function submit(event: SubmitEvent): Promise<void> {
++    event.preventDefault();
++    if (saving) return;
++    formError = '';
++    const wanted = name.trim();
++    const leadId = Number(lead);
++    if (!wanted) {
++      formError = 'Type a name.';
++      return;
++    }
++    if (!leadId) {
++      formError = 'Choose a lead.';
++      return;
++    }
++    if (crews.some((c) => c.name === wanted)) {
++      formError = `${wanted} is already a crew.`;
++      return;
++    }
++    saving = true;
++    try {
++      crews = await addCrew(sheet, wanted, leadId);
++      name = '';
++    } catch (e) {
++      formError = message(e, `Could not add ${wanted}.`);
++    } finally {
++      saving = false;
++    }
++  }
++
++  async function addMember(crew: Crew): Promise<void> {
++    rowError = null;
++    const personId = Number(chosen[crew.id] ?? '');
++    if (!personId) {
++      rowError = { id: crew.id, message: 'Choose a person.' };
++      return;
++    }
++    if (personId === crew.leadId) {
++      rowError = { id: crew.id, message: 'That person leads the crew.' };
++      return;
++    }
++    if (crew.members.some((m) => m.personId === personId)) {
++      rowError = { id: crew.id, message: 'That person is already in the crew.' };
++      return;
++    }
++    try {
++      crews = await addCrewMember(sheet, crew.id, personId);
++    } catch (e) {
++      rowError = { id: crew.id, message: message(e, 'Could not add the member.') };
++    }
++  }
++
++  function clearRowError(id: number): void {
++    if (rowError?.id === id) rowError = null;
++  }
++</script>
++
++<section data-testid="crews">
++  <h3>Crews</h3>
++  <ul data-testid="crew-list">
++    {#each crews as crew (crew.id)}
++      <li data-testid={`crew-row-${crew.name}`}>
++        <strong data-testid="crew-name">{crew.name}</strong>
++        <span>lead <span data-testid="crew-lead">{nameOf(crew.leadId, crew.lead)}</span></span>
++        <span>due <span data-testid="crew-due-total">{fig(money(crewDueCents(crew, due)))}</span></span>
++        <ul>
++          {#each crew.members as m (m.personId)}
++            <li data-testid="crew-member-line">{nameOf(m.personId, m.name)}</li>
++          {/each}
++        </ul>
++        <label>
++          Member
++          <select data-testid="crew-member-select" bind:value={chosen[crew.id]} onchange={() => clearRowError(crew.id)}>
++            <option value="">—</option>
++            {#each people as p (p.id)}
++              <option value={String(p.id)}>{p.name}</option>
++            {/each}
++          </select>
++        </label>
++        <button type="button" data-testid="crew-member-add" onclick={() => addMember(crew)}>Add member</button>
++        {#if rowError?.id === crew.id}<p data-testid="crew-error" role="alert">{rowError.message}</p>{/if}
++      </li>
++    {/each}
++  </ul>
++  <form data-testid="crew-form" onsubmit={submit} oninput={() => (formError = '')} onchange={() => (formError = '')}>
++    <label>
++      Crew name
++      <input data-testid="crew-form-name" bind:value={name} />
++    </label>
++    <label>
++      Lead
++      <select data-testid="crew-form-lead" bind:value={lead}>
++        <option value="">—</option>
++        {#each people as p (p.id)}
++          <option value={String(p.id)}>{p.name}</option>
++        {/each}
++      </select>
++    </label>
++    <button type="submit" data-testid="crew-form-submit" disabled={saving}>Add crew</button>
++    {#if formError}<p data-testid="crew-form-error" role="alert">{formError}</p>{/if}
++  </form>
++</section>
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index bd163c52..3b81e589 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -14,6 +14,7 @@
+   import Rates from './Rates.svelte';
+   import Periods from './Periods.svelte';
+   import Pools from './Pools.svelte';
++  import Crews from './Crews.svelte';
+   import { personCutTotals, type Pool, type PoolMember } from '../api/pools';
+   import Summary from './Summary.svelte';
+   import ClassicSummary from './ClassicSummary.svelte';
+@@ -950,6 +951,7 @@
+ <Rates {rates} {people} late={lateTerms} onchange={(r) => (rates = r)} />
+ <Periods {periods} {people} {rates} onchange={(ps) => (periods = ps)} />
+ <Pools {people} bind:pools />
++<Crews {people} {personDue} />
+ <Summary {people} {periods} {statuses} {tagDue} {monthDue} {gradeToday} {personDue}
+   personActive={(p) => isActive(p, session.today)}
+   periodDue={(pd) => periodDueCents(pd, people, rates, floor.dated, lateTerms)} />
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 52251b81..5fb6641b 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -135,6 +135,9 @@ public class Application {
+             config.routes.get("/api/sheets/{id}/pools", PoolController::list);
+             config.routes.post("/api/sheets/{id}/pools", Rollup.tracked(PoolController::add));
+             config.routes.post("/api/sheets/{id}/pools/{poolId}/members", Rollup.tracked(PoolController::addMember));
++            config.routes.get("/api/sheets/{id}/crews", CrewController::list);
++            config.routes.post("/api/sheets/{id}/crews", Rollup.tracked(CrewController::add));
++            config.routes.post("/api/sheets/{id}/crews/{crewId}/members", Rollup.tracked(CrewController::addMember));
+             config.routes.get("/api/sheets/{id}/plans", PlanController::list);
+             config.routes.post("/api/sheets/{id}/people/{personId}/plans", Rollup.tracked(PlanController::add));
+             config.routes.post("/api/sheets/{id}/plans/generate", Rollup.tracked(PlanController::generate));
+diff --git a/src/main/java/net/officefloor/hq/app/CrewController.java b/src/main/java/net/officefloor/hq/app/CrewController.java
+new file mode 100644
+index 00000000..771bd391
+--- /dev/null
++++ b/src/main/java/net/officefloor/hq/app/CrewController.java
+@@ -0,0 +1,248 @@
++package net.officefloor.hq.app;
++
++import io.javalin.http.BadRequestResponse;
++import io.javalin.http.ConflictResponse;
++import io.javalin.http.Context;
++import io.javalin.http.NotFoundResponse;
++import java.sql.Connection;
++import java.sql.PreparedStatement;
++import java.sql.ResultSet;
++import java.sql.SQLException;
++import java.util.ArrayList;
++import java.util.LinkedHashMap;
++import java.util.List;
++import java.util.Map;
++
++/**
++ * The sheet's crews. A crew has a unique name, a lead (a person of the sheet) and members: other
++ * people of the sheet, each at most once, never the lead. A crew's due-total (the lead's and the
++ * members' due-totals added up, n/a skipped) is worked out by the front end as it shows them.
++ */
++public final class CrewController {
++
++    private CrewController() {
++    }
++
++    /** The request body of a new crew. */
++    public record CrewBody(String name, Long leadId) {
++    }
++
++    /** The request body of a new member. */
++    public record MemberBody(Long personId) {
++    }
++
++    /** A crew member: the person and their name. */
++    public record Member(long personId, String name) {
++    }
++
++    /** A crew, with its lead and its members in the order they were added. */
++    public record Crew(long id, String name, long leadId, String lead, List<Member> members) {
++    }
++
++    /** GET /api/sheets/{id}/crews — the sheet's crews, in the order they were added. */
++    public static void list(Context ctx) throws SQLException {
++        SheetController.user(ctx);
++        String sheet = SheetController.sheetId(ctx);
++        try (Connection c = SheetController.reading(ctx, sheet)) {
++            ctx.json(crews(c, sheet));
++        }
++    }
++
++    /**
++     * POST /api/sheets/{id}/crews — add a crew (name trimmed) with a lead. Refused, writing nothing:
++     * a blank name or no lead (400); a lead not on the sheet (404); a name already used (409).
++     */
++    public static void add(Context ctx) throws SQLException {
++        String user = SheetController.user(ctx);
++        String sheet = SheetController.sheetId(ctx);
++        CrewBody body = ctx.bodyAsClass(CrewBody.class);
++        String name = body == null || body.name() == null ? "" : body.name().trim();
++        if (name.isEmpty()) {
++            throw new BadRequestResponse("type a name");
++        }
++        if (name.length() > 500) {
++            throw new BadRequestResponse("the name is too long");
++        }
++        if (body.leadId() == null) {
++            throw new BadRequestResponse("choose a lead");
++        }
++        try (Connection c = Database.dataSource().getConnection()) {
++            SheetController.today(c, sheet);
++            c.setAutoCommit(false);
++            try {
++                String lead = personName(c, sheet, body.leadId());
++                for (Crew crew : crews(c, sheet)) {
++                    if (crew.name().equals(name)) {
++                        throw new ConflictResponse(name + " is already a crew");
++                    }
++                }
++                try (PreparedStatement ps = c.prepareStatement(
++                        "INSERT INTO crew (sheet_id, name, lead_id) VALUES (?, ?, ?)")) {
++                    ps.setString(1, sheet);
++                    ps.setString(2, name);
++                    ps.setLong(3, body.leadId());
++                    ps.executeUpdate();
++                }
++                Audit.record("CREW_ADDED sheet=" + sheet + " by=" + user + " name=" + name + " lead=" + lead);
++                c.commit();
++            } catch (RuntimeException | SQLException e) {
++                c.rollback();
++                throw e;
++            } finally {
++                c.setAutoCommit(true);
++            }
++            ctx.json(crews(c, sheet));
++        }
++    }
++
++    /**
++     * POST /api/sheets/{id}/crews/{crewId}/members — add a person to a crew. Refused, writing
++     * nothing: no person (400); a person or crew not on the sheet (404); the crew's lead or a person
++     * already in the crew (409).
++     */
++    public static void addMember(Context ctx) throws SQLException {
++        String user = SheetController.user(ctx);
++        String sheet = SheetController.sheetId(ctx);
++        long crewId;
++        try {
++            crewId = Long.parseLong(ctx.pathParam("crewId"));
++        } catch (NumberFormatException e) {
++            throw new NotFoundResponse("no such crew");
++        }
++        MemberBody body = ctx.bodyAsClass(MemberBody.class);
++        if (body == null || body.personId() == null) {
++            throw new BadRequestResponse("choose a person");
++        }
++        long personId = body.personId();
++        try (Connection c = Database.dataSource().getConnection()) {
++            SheetController.today(c, sheet);
++            c.setAutoCommit(false);
++            try {
++                Crew crew = crews(c, sheet).stream().filter(x -> x.id() == crewId).findFirst()
++                        .orElseThrow(() -> new NotFoundResponse("no such crew"));
++                String person = personName(c, sheet, personId);
++                if (crew.leadId() == personId) {
++                    throw new ConflictResponse(person + " leads " + crew.name());
++                }
++                if (crew.members().stream().anyMatch(m -> m.personId() == personId)) {
++                    throw new ConflictResponse(person + " is already in " + crew.name());
++                }
++                try (PreparedStatement ps = c.prepareStatement(
++                        "INSERT INTO crew_member (sheet_id, crew_id, person_id) VALUES (?, ?, ?)")) {
++                    ps.setString(1, sheet);
++                    ps.setLong(2, crewId);
++                    ps.setLong(3, personId);
++                    ps.executeUpdate();
++                }
++                Audit.record("CREW_MEMBER_ADDED sheet=" + sheet + " by=" + user + " crew=" + crew.name()
++                        + " name=" + person);
++                c.commit();
++            } catch (RuntimeException | SQLException e) {
++                c.rollback();
++                throw e;
++            } finally {
++                c.setAutoCommit(true);
++            }
++            ctx.json(crews(c, sheet));
++        }
++    }
++
++    private static String personName(Connection c, String sheet, long personId) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement("SELECT name FROM person WHERE id = ? AND sheet_id = ?")) {
++            ps.setLong(1, personId);
++            ps.setString(2, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                if (!rs.next()) {
++                    throw new NotFoundResponse("no such person");
++                }
++                return rs.getString(1);
++            }
++        }
++    }
++
++    /** The sheet's crews, in the order they were added, each with its members in the order added. */
++    static List<Crew> crews(Connection c, String sheet) throws SQLException {
++        Map<Long, List<Member>> members = new LinkedHashMap<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT m.crew_id, m.person_id, p.name FROM crew_member m JOIN person p ON p.id = m.person_id "
++                        + "WHERE m.sheet_id = ? ORDER BY m.id")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    members.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
++                            .add(new Member(rs.getLong(2), rs.getString(3)));
++                }
++            }
++        }
++        List<Crew> out = new ArrayList<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT c.id, c.name, c.lead_id, p.name FROM crew c JOIN person p ON p.id = c.lead_id "
++                        + "WHERE c.sheet_id = ? ORDER BY c.id")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    long id = rs.getLong(1);
++                    out.add(new Crew(id, rs.getString(2), rs.getLong(3), rs.getString(4),
++                            List.copyOf(members.getOrDefault(id, List.of()))));
++                }
++            }
++        }
++        return out;
++    }
++
++    /**
++     * A merge: the merged person's crews are led by the other instead, and their memberships move to
++     * the other; a membership that would repeat the other, or name a crew's own lead, is dropped.
++     */
++    static void movePerson(Connection c, String sheet, long fromId, long intoId) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "UPDATE crew SET lead_id = ? WHERE sheet_id = ? AND lead_id = ?")) {
++            ps.setLong(1, intoId);
++            ps.setString(2, sheet);
++            ps.setLong(3, fromId);
++            ps.executeUpdate();
++        }
++        try (PreparedStatement ps = c.prepareStatement(
++                "DELETE FROM crew_member m WHERE m.sheet_id = ? AND m.person_id = ? AND ("
++                        + "EXISTS (SELECT 1 FROM crew_member o WHERE o.crew_id = m.crew_id AND o.person_id = ?) "
++                        + "OR EXISTS (SELECT 1 FROM crew x WHERE x.id = m.crew_id AND x.lead_id = ?))")) {
++            ps.setString(1, sheet);
++            ps.setLong(2, fromId);
++            ps.setLong(3, intoId);
++            ps.setLong(4, intoId);
++            ps.executeUpdate();
++        }
++        try (PreparedStatement ps = c.prepareStatement(
++                "DELETE FROM crew_member m WHERE m.sheet_id = ? AND m.person_id = ? "
++                        + "AND EXISTS (SELECT 1 FROM crew x WHERE x.id = m.crew_id AND x.lead_id = ?)")) {
++            ps.setString(1, sheet);
++            ps.setLong(2, intoId);
++            ps.setLong(3, intoId);
++            ps.executeUpdate();
++        }
++        try (PreparedStatement ps = c.prepareStatement(
++                "UPDATE crew_member SET person_id = ? WHERE sheet_id = ? AND person_id = ?")) {
++            ps.setLong(1, intoId);
++            ps.setString(2, sheet);
++            ps.setLong(3, fromId);
++            ps.executeUpdate();
++        }
++    }
++
++    /** A person leaving the sheet: their memberships are dropped, and the crews they lead with them. */
++    static void removePerson(Connection c, String sheet, long personId) throws SQLException {
++        try (PreparedStatement ps = c.prepareStatement(
++                "DELETE FROM crew_member WHERE sheet_id = ? AND (person_id = ? OR crew_id IN "
++                        + "(SELECT id FROM crew WHERE lead_id = ?))")) {
++            ps.setString(1, sheet);
++            ps.setLong(2, personId);
++            ps.setLong(3, personId);
++            ps.executeUpdate();
++        }
++        try (PreparedStatement ps = c.prepareStatement("DELETE FROM crew WHERE sheet_id = ? AND lead_id = ?")) {
++            ps.setString(1, sheet);
++            ps.setLong(2, personId);
++            ps.executeUpdate();
++        }
++    }
++}
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index d37306ee..ed66ea53 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -1335,6 +1335,7 @@ public final class PersonController {
+                 moveAliases(c, sheet, from, intoId);
+                 movePatrons(c, sheet, fromId, intoId);
+                 movePools(c, sheet, fromId, intoId);
++                CrewController.movePerson(c, sheet, fromId, intoId);
+                 PlanController.movePlans(c, sheet, fromId, intoId);
+                 movePeriodTotals(c, fromId, intoId);
+                 moveStatements(c, sheet, fromId, intoId);
+@@ -1728,6 +1729,7 @@ public final class PersonController {
+     /** Removes the person and everything of theirs from the sheet. */
+     private static void removePerson(Connection c, String sheet, long personId) throws SQLException {
+         PlanController.removePlans(c, sheet, personId);
++        CrewController.removePerson(c, sheet, personId);
+         for (String sql : List.of(
+                 "DELETE FROM claim_log WHERE sheet_id = ? AND claim_id IN (SELECT id FROM claim WHERE person_id = ?)",
+                 "DELETE FROM claim_comment WHERE sheet_id = ? AND claim_id IN (SELECT id FROM claim WHERE person_id = ?)",
+diff --git a/src/main/java/net/officefloor/hq/app/SheetCloneController.java b/src/main/java/net/officefloor/hq/app/SheetCloneController.java
+index aebe3d28..7be53128 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetCloneController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetCloneController.java
+@@ -31,7 +31,7 @@ public final class SheetCloneController {
+      * POST /api/sheets/{id}/clone — a steward clones the sheet to another id, which must never have
+      * been used. The clone gets this sheet's today, settings, roles, rates, holidays, void reasons,
+      * templates and tags; its people (in list order) with their grades, terms, contacts, aliases,
+-     * holds, retirements and patrons; its pools and their members; its periods (all open, with no
++     * holds, retirements and patrons; its pools and their members; its crews and their members; its periods (all open, with no
+      * closed-period figures); and its claims with their status, frozen figures, dates, notes, tags,
+      * logs and comments. Statements are not copied (nor the figures a statement bound). Each claim
+      * that had a number takes the clone's next number, in the order the claims were opened (by the
+@@ -220,6 +220,40 @@ public final class SheetCloneController {
+             }
+         }
+ 
++        // Crews (with their leads), then their members.
++        Map<Long, Long> crews = new HashMap<>();
++        try (PreparedStatement ps = c.prepareStatement("SELECT id, name, lead_id FROM crew WHERE sheet_id = ? ORDER BY id");
++                PreparedStatement ins = c.prepareStatement("INSERT INTO crew (sheet_id, name, lead_id) VALUES (?, ?, ?)",
++                        java.sql.Statement.RETURN_GENERATED_KEYS)) {
++            ps.setString(1, from);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    ins.setString(1, to);
++                    ins.setString(2, rs.getString(2));
++                    ins.setLong(3, people.get(rs.getLong(3)));
++                    ins.executeUpdate();
++                    try (ResultSet keys = ins.getGeneratedKeys()) {
++                        keys.next();
++                        crews.put(rs.getLong(1), keys.getLong(1));
++                    }
++                }
++            }
++        }
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT crew_id, person_id FROM crew_member WHERE sheet_id = ? ORDER BY id");
++                PreparedStatement ins = c.prepareStatement(
++                        "INSERT INTO crew_member (sheet_id, crew_id, person_id) VALUES (?, ?, ?)")) {
++            ps.setString(1, from);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    ins.setString(1, to);
++                    ins.setLong(2, crews.get(rs.getLong(1)));
++                    ins.setLong(3, people.get(rs.getLong(2)));
++                    ins.executeUpdate();
++                }
++            }
++        }
++
+         // Claims, person by person in list order, each person's in the order they are listed (oldest
+         // first), with their logs, comments and lines. Figures a statement bound are not carried.
+         Map<Long, Long> claims = new LinkedHashMap<>();
+diff --git a/src/main/resources/db/migration/V92__crew.sql b/src/main/resources/db/migration/V92__crew.sql
+new file mode 100644
+index 00000000..968950de
+--- /dev/null
++++ b/src/main/resources/db/migration/V92__crew.sql
+@@ -0,0 +1,16 @@
++-- A sheet's crews: each has a name (stored trimmed, unique on its sheet) and a lead, a person of
++-- the sheet. Its members are other people of the sheet, each at most once, never the lead.
++CREATE TABLE crew (
++    id BIGINT AUTO_INCREMENT PRIMARY KEY,
++    sheet_id VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    name VARCHAR(500) NOT NULL,
++    lead_id BIGINT NOT NULL REFERENCES person (id)
++);
++CREATE UNIQUE INDEX crew_sheet_name ON crew (sheet_id, name);
++CREATE TABLE crew_member (
++    id BIGINT AUTO_INCREMENT PRIMARY KEY,
++    sheet_id VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    crew_id BIGINT NOT NULL REFERENCES crew (id),
++    person_id BIGINT NOT NULL REFERENCES person (id)
++);
++CREATE UNIQUE INDEX crew_member_person ON crew_member (crew_id, person_id);
