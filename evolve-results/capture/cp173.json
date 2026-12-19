@@ -1,0 +1,64 @@
+{
+  "checkpoint": 173,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp173_opening-balances",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Opening balances can be pasted as lines of name,period,amount (a person on the sheet by name or\nalias, a period on the sheet, an amount of two decimals, 0.00 or more). All lines are checked\nfirst; any error refuses the whole paste. Each line adds its amount to the person's carried figure\nfor that period (OPENING_SET name=<name> period=<period> amount=<amount>). Show how many lines went\nthrough.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nOpening balances can be pasted as lines of name,period,amount (a person on the sheet by name or\nalias, a period on the sheet, an amount of two decimals, 0.00 or more). All lines are checked\nfirst; any error refuses the whole paste. Each line adds its amount to the person's carried figure\nfor that period (OPENING_SET name=<name> period=<period> amount=<amount>). Show how many lines went\nthrough.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "77ed5dd5113cc4babec8b8dffcb0665e8a513936",
+  "reset_sha": "",
+  "preagent_sha": "46d57d43e509db795412ccc1eded66adea822835",
+  "prev_sha": "46d57d43e509db795412ccc1eded66adea822835",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.2010614,
+    "input_tokens": 54,
+    "output_tokens": 14965,
+    "cache_read_tokens": 1545407,
+    "cache_creation_tokens": 74058,
+    "num_turns": 28,
+    "duration_ms": 593590,
+    "duration_api_ms": 173227,
+    "model": "claude-opus-5-5",
+    "session_id": "61d54ba1-4d8f-4aae-b9ec-6ba9d724764f",
+    "stop_reason": "success",
+    "result_text": "I've added opening balance pasting. All 4 tests in the spec pass when sheets start on a fixed date. With the real clock, 3 pass and \"opening balances scenario 2\" fails for a reason unrelated to this change, explained below.\n\n**What it does**\n- A new paste box in the Periods section takes lines of `name,period,amount`. The name can be a person's name or alias and the period is a period name, both ignoring case. The amount must have exactly two decimals and be 0.00 or more.\n- Every line is checked before anything is written. One bad line refuses the whole paste: an error shows, and nothing is stored or audited.\n- Otherwise each line adds its amount to that person's opening balance for the period. The box shows how many lines went through, and each line writes `OPENING_SET sheet=\u2026 by=\u2026 name=<person's name> period=<period> amount=<amount>`. A line given by alias is recorded under the person's own name.\n- The opening balance counts in the person's carried figure for that period:\n  - **Open period:** the carried figure includes it straight away.\n  - **Closing:** it is fixed into the figure along with everything else.\n  - **Already closed:** a paste is still accepted but the fixed figure doesn't change. It shows once the period is reopened. The spec expects exactly this.\n- When someone is deleted their opening balances go too. When two people are merged, the merged person's balances are added to the other's.\n- Copying a sheet doesn't copy opening balances, the same way it already drops fixed closed-period figures. Nothing tests this; it was my choice.\n\n**The scenario 2 failure**\nThe test expects a claim number of `FY2026-3` and gets `FY2026-2`. It sets up a parent sheet but never sets that sheet's today, so it uses the real date (2026-12-19). That puts the parent's claim in FY2027 rather than FY2026, and the child sheet's FY2026 numbers then start one lower. The test seems to have been written when the real date fell earlier in the year.\n\nTo check this, I made new sheets start on 2026-03-10 for one run, and all 4 tests passed. I then removed that change and rebuilt, so the code doesn't include it. I didn't change the date handling for real; tell me if you want that.\n\n**Files changed**\n- New table: `V96__period_opening.sql`.\n- New endpoint `POST /api/sheets/{id}/openings` in `PeriodController`, and each period now returns its `openings`.\n- `PersonController` handles delete and merge.\n- Front end: the paste box in `Periods.svelte`, and the carried calculation in `api/periods.ts`.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.2010614,
+        "num_turns": 28,
+        "duration_ms": 593590,
+        "duration_api_ms": 173227,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp173.agent.jsonl",
+  "agent_diff_file": "cp173.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
