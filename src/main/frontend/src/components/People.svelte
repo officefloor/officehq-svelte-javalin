@@ -1,11 +1,12 @@
 <script lang="ts">
+  import { gradeCodes } from '../state/grades.svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import { fig } from '../state/locale.svelte';
   import { shows } from '../state/columns.svelte';
   import { downloadCsv } from '../lib/csv';
   import { session, viewDay } from '../state/session.svelte';
   import { HttpError } from '../api/http';
-  import { GRADES, addAlias, bulkGrade, bulkRetire, gradeOn, nameWithGrade, isActive, addPatron, addPerson, importPeople, cancelStatement, flagPerson, setPersonApprover, flagShown, holdCovers, holdPerson, liveClaims, claimedClaims, listPeople, mergePerson, movePerson, personTags, transferPerson, undoTransfer, patronShares, shareOf, quickAdd, retirePerson, unretirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
+  import { addAlias, bulkGrade, bulkRetire, gradeOn, nameWithGrade, isActive, addPatron, addPerson, importPeople, cancelStatement, flagPerson, setPersonApprover, flagShown, holdCovers, holdPerson, liveClaims, claimedClaims, listPeople, mergePerson, movePerson, personTags, transferPerson, undoTransfer, patronShares, shareOf, quickAdd, retirePerson, unretirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
   import { AMOUNT, reviewLate, bulkOpen, bulkReassign, bulkRedate, bulkSettle, bulkVoid, cents, listTags, pasteClaims, claimedCents, money, statusCounts, reviewsAssignedTo, tagList, type BulkOpened, type BulkReassigned, type BulkRedated, type BulkSettled, type BulkVoided, type Claim } from '../api/claims';
   import { selection } from '../state/selection.svelte';
   import { voidReasons } from '../state/voidReasons.svelte';
@@ -1263,7 +1264,7 @@
       <label>
         Grade selected people
         <select data-testid="bulk-grade" bind:value={bulkGradeValue} onchange={() => (bulkGradeError = '')}>
-          {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
+          {#each gradeCodes() as g (g)}<option value={g}>{g}</option>{/each}
         </select>
       </label>
       <label>
@@ -1297,7 +1298,7 @@
     <label>
       Grade
       <select data-testid="person-form-grade" bind:value={grade} onchange={() => (error = '')}>
-        {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
+        {#each gradeCodes() as g (g)}<option value={g}>{g}</option>{/each}
       </select>
     </label>
     <label>
@@ -1404,7 +1405,7 @@
           <select data-testid="person-inline-grade" aria-label="Grade of {p.name}"
             value={inlineGrades[p.id] ?? gradeToday(p)}
             onchange={(e) => { inlineGrades[p.id] = e.currentTarget.value as Grade; if (rowError?.id === p.id) rowError = null; }}>
-            {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
+            {#each gradeCodes() as g (g)}<option value={g}>{g}</option>{/each}
           </select>
           <button type="button" data-testid="person-inline-grade-save" onclick={() => saveInlineGrade(p)}>Save grade</button>
           <button type="button" data-testid="person-move-up" aria-label="Move {p.name} up" onclick={() => move(p, 'up')}>↑</button>

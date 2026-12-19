@@ -226,7 +226,6 @@ public final class SheetController {
         return i;
     }
 
-    private static final java.util.List<String> TREE_GRADES = java.util.List.of("A", "B", "C");
     private static final java.util.List<String> TREE_STATUSES =
             java.util.List.of("DRAFT", "OPEN", "PENDING", "SETTLED", "VOID", "REVIEW");
 
@@ -253,7 +252,7 @@ public final class SheetController {
                 continue;
             }
             String grade = PersonController.gradeOn(grades.getOrDefault(e.getKey(), java.util.List.of()), today);
-            if (grade == null || !gradeDue.containsKey(grade)) {
+            if (grade == null) {
                 continue;
             }
             long cents = new java.math.BigDecimal(e.getValue().dueTotal()).movePointRight(2).longValueExact();
@@ -298,7 +297,6 @@ public final class SheetController {
         int sheets = 0;
         TreePeople tree = new TreePeople();
         java.util.Map<String, Long> gradeDue = new java.util.LinkedHashMap<>();
-        TREE_GRADES.forEach(g -> gradeDue.put(g, 0L));
         java.util.Map<String, Long> statusCounts = new java.util.LinkedHashMap<>();
         TREE_STATUSES.forEach(st -> statusCounts.put(st, 0L));
         // The descendants' own figures, the sheet's left out: the steward's dashboard adds them to its live ones.
@@ -306,6 +304,7 @@ public final class SheetController {
         TREE_STATUSES.forEach(st -> descendantCounts.put(st, 0L));
         long descendantOverdue = 0;
         try (Connection c = Database.dataSource().getConnection()) {
+            GradeController.codes(c, id).forEach(g -> gradeDue.put(g, 0L));
             Showing asOf = showing(ctx);
             Rollup.Snapshot own = figures(c, id, asOf);
             breakdown(c, id, asOf, own, gradeDue, statusCounts);
@@ -370,7 +369,7 @@ public final class SheetController {
                     }
                 }
                 if (exists) {
-                    TREE_GRADES.forEach(g -> gradeDue.put(g, 0L));
+                    GradeController.codes(c, other).forEach(g -> gradeDue.put(g, 0L));
                     Showing asOf = showing(ctx);
                     breakdown(c, other, asOf, figures(c, other, asOf), gradeDue, new java.util.HashMap<>());
                 }

@@ -1,8 +1,12 @@
 import { getJson, postJson } from './http';
 import { deferred, isOpen, type Claim } from './claims';
 
-export type Grade = 'A' | 'B' | 'C';
+/** A grade's code: one to three capital letters. A, B and C are on every sheet; others may be added. */
+export type Grade = string;
+/** The grades every sheet has; the active sheet's own are `gradeCodes()` in `state/grades.svelte`. */
 export const GRADES: Grade[] = ['A', 'B', 'C'];
+/** The form of a grade's code. */
+export const GRADE_CODE = /^[A-Z]{1,3}$/;
 
 /** A grade a person has from a date on, until their next later from-date. */
 export interface GradeFrom {

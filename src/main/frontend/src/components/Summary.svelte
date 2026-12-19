@@ -1,7 +1,8 @@
 <script lang="ts">
+  import { gradeCodes } from '../state/grades.svelte';
   import { fig } from '../state/locale.svelte';
   import { money, type ClaimStatus } from '../api/claims';
-  import { GRADES, type Grade, type Person } from '../api/people';
+  import { type Grade, type Person } from '../api/people';
   import type { Period } from '../api/periods';
   import { voidReasons } from '../state/voidReasons.svelte';
   import { session } from '../state/session.svelte';
@@ -31,7 +32,7 @@
 
   // Per grade: the people on it today, retired people excluded, how many of them are active, and
   // their due-totals (n/a as none).
-  let grades = $derived(GRADES.map((g) => {
+  let grades = $derived(gradeCodes().map((g) => {
     const on = people.filter((p) => p.retiredFrom === null && gradeToday(p) === g);
     return { grade: g, count: on.length, active: on.filter(personActive).length, due: on.reduce((sum, p) => sum + (personDue(p) ?? 0), 0) };
   }));

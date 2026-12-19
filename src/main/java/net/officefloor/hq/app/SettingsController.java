@@ -102,7 +102,6 @@ public final class SettingsController {
     /** The standing rule: the roles that may take an action whose permission is blank. */
     private static final Map<String, String> STANDING = Map.of("open", "clerk,steward", "settle", "clerk,steward",
             "void", "clerk,steward", "close", "clerk,steward", "reassign", "steward", "reopen", "steward");
-    private static final Set<String> GRADES = Set.of("A", "B", "C");
     /** The rounding modes a sheet may have in force (blank: none, then the policy date decides). */
     static final String HALF_UP = "half-up";
     static final String HALF_EVEN = "half-even";
@@ -239,9 +238,7 @@ public final class SettingsController {
         }
         if (body.gradeClerkLimit() != null) {
             for (Map.Entry<String, String> e : new TreeMap<>(body.gradeClerkLimit()).entrySet()) {
-                if (!GRADES.contains(e.getKey())) {
-                    throw new BadRequestResponse("the grade must be A, B or C");
-                }
+                GradeController.requireCode(e.getKey());
                 if (e.getValue() != null) {
                     BigDecimal limit = amount(e.getValue(), null, "clerk limit for grade " + e.getKey());
                     String from = body.gradeClerkLimitFrom() == null ? null : body.gradeClerkLimitFrom().get(e.getKey());
@@ -265,9 +262,7 @@ public final class SettingsController {
         List<String[]> datedAfter = new ArrayList<>(); // audited after the undated ones
         if (body.gradeTerms() != null) {
             for (Map.Entry<String, String> e : new TreeMap<>(body.gradeTerms()).entrySet()) {
-                if (!GRADES.contains(e.getKey())) {
-                    throw new BadRequestResponse("the grade must be A, B or C");
-                }
+                GradeController.requireCode(e.getKey());
                 if (e.getValue() != null) {
                     String days = e.getValue().trim().isEmpty() ? "" : String.valueOf(days(e.getValue()));
                     String from = body.gradeTermsFrom() == null ? null : body.gradeTermsFrom().get(e.getKey());
@@ -286,9 +281,7 @@ public final class SettingsController {
         }
         if (body.gradeProofThreshold() != null) {
             for (Map.Entry<String, String> e : new TreeMap<>(body.gradeProofThreshold()).entrySet()) {
-                if (!GRADES.contains(e.getKey())) {
-                    throw new BadRequestResponse("the grade must be A, B or C");
-                }
+                GradeController.requireCode(e.getKey());
                 if (e.getValue() != null) {
                     BigDecimal threshold = amount(e.getValue(), null, "proof threshold for grade " + e.getKey());
                     String from = body.gradeProofThresholdFrom() == null ? null
@@ -310,9 +303,7 @@ public final class SettingsController {
         }
         if (body.gradeGrace() != null) {
             for (Map.Entry<String, String> e : new TreeMap<>(body.gradeGrace()).entrySet()) {
-                if (!GRADES.contains(e.getKey())) {
-                    throw new BadRequestResponse("the grade must be A, B or C");
-                }
+                GradeController.requireCode(e.getKey());
                 if (e.getValue() != null) {
                     String raw = e.getValue().trim();
                     if (!raw.isEmpty() && !DAYS.matcher(raw).matches()) {
@@ -431,6 +422,20 @@ public final class SettingsController {
             boolean setEscalate, Integer escalateAfter, boolean setReviewSla, Integer reviewSla) throws SQLException {
         try (Connection c = Database.dataSource().getConnection()) {
             LocalDate today = SheetController.today(c, sheet); // refuses a sheet that was never loaded
+            for (Map<String, String> byGrade : java.util.Arrays.asList(body.gradeTerms(), body.gradeClerkLimit(),
+                    body.gradeProofThreshold(), body.gradeGrace())) {
+                if (byGrade != null) {
+                    for (String g : byGrade.keySet()) {
+                        GradeController.requireGrade(c, sheet, g);
+                    }
+                }
+            }
+            if (body.defaultGrade() != null) {
+                String grade = defaultGradeOf(body.defaultGrade());
+                if (!grade.isEmpty() && !GradeController.isGrade(c, sheet, grade)) {
+                    throw new BadRequestResponse("the default grade must be one of the sheet's grades, or blank for A");
+                }
+            }
             if (setParent && !parent.isEmpty()) {
                 if (!exists(c, parent)) {
                     throw new BadRequestResponse("the parent must be a sheet that has been loaded");
@@ -622,6 +627,9 @@ public final class SettingsController {
                 }
                 if (body.defaultGrade() != null) {
                     String grade = defaultGradeOf(body.defaultGrade());
+                    if (!grade.isEmpty() && !GradeController.isGrade(c, sheet, grade)) {
+                        throw new BadRequestResponse("the default grade must be one of the sheet's grades, or blank for A");
+                    }
                     try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET default_grade = ? WHERE id = ?")) {
                         ps.setString(1, grade.isEmpty() ? null : grade);
                         ps.setString(2, sheet);
@@ -1057,7 +1065,7 @@ public final class SettingsController {
     /** The grades' own terms in days in force on a date, by grade; a grade without its own is left out. */
     static Map<String, Integer> gradeTerms(Connection c, String sheet, LocalDate date) throws SQLException {
         Map<String, Integer> out = new TreeMap<>();
-        for (String g : new TreeSet<>(GRADES)) {
+        for (String g : GradeController.codes(c, sheet)) {
             String v = valueOn(c, sheet, "terms-" + g, date);
             if (v != null) {
                 out.put(g, Integer.parseInt(v));
@@ -1078,7 +1086,7 @@ public final class SettingsController {
     /** The grace days recorded per grade, by grade then from-date (blank for none). */
     static Map<String, NavigableMap<LocalDate, String>> graces(Connection c, String sheet) throws SQLException {
         Map<String, NavigableMap<LocalDate, String>> out = new TreeMap<>();
-        for (String g : new TreeSet<>(GRADES)) {
+        for (String g : GradeController.codes(c, sheet)) {
             out.put(g, recorded(c, sheet, "grace-" + g));
         }
         return out;
@@ -1099,7 +1107,7 @@ public final class SettingsController {
     /** The grades' grace days in force on a date, by grade; a grade with none is left out. */
     static Map<String, Integer> gradeGrace(Connection c, String sheet, LocalDate date) throws SQLException {
         Map<String, Integer> out = new TreeMap<>();
-        for (String g : new TreeSet<>(GRADES)) {
+        for (String g : GradeController.codes(c, sheet)) {
             String v = valueOn(c, sheet, "grace-" + g, date);
             if (v != null) {
                 out.put(g, Integer.parseInt(v));
@@ -1206,7 +1214,7 @@ public final class SettingsController {
     static Map<String, String> gradeClerkLimit(Connection c, String sheet) throws SQLException {
         LocalDate today = todayOf(c, sheet);
         Map<String, String> out = new TreeMap<>();
-        for (String g : new TreeSet<>(GRADES)) {
+        for (String g : GradeController.codes(c, sheet)) {
             String v = valueOn(c, sheet, "clerk-limit-" + g, today);
             if (v != null) {
                 out.put(g, new BigDecimal(v).setScale(2).toPlainString());
@@ -1242,7 +1250,7 @@ public final class SettingsController {
     /** The grades' own proof thresholds in force on a date, by grade; a grade without its own is left out. */
     static Map<String, String> gradeProofThreshold(Connection c, String sheet, LocalDate date) throws SQLException {
         Map<String, String> out = new TreeMap<>();
-        for (String g : new TreeSet<>(GRADES)) {
+        for (String g : GradeController.codes(c, sheet)) {
             String v = valueOn(c, sheet, "proof-threshold-" + g, date);
             if (v != null) {
                 out.put(g, new BigDecimal(v).setScale(2).toPlainString());
@@ -1369,11 +1377,11 @@ public final class SettingsController {
         }
     }
 
-    /** A typed default grade: A, B or C (trimmed, any case), or '' for none (A). Refuses (400) anything else. */
+    /** A typed default grade: a grade's code (trimmed, any case), or '' for none (A). Refuses (400) anything else. */
     static String defaultGradeOf(String raw) {
         String grade = raw.trim().toUpperCase(java.util.Locale.ROOT);
-        if (!grade.isEmpty() && !GRADES.contains(grade)) {
-            throw new BadRequestResponse("the default grade must be A, B or C, or blank for A");
+        if (!grade.isEmpty() && !GradeController.CODE.matcher(grade).matches()) {
+            throw new BadRequestResponse("the default grade must be one of the sheet's grades, or blank for A");
         }
         return grade;
     }

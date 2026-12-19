@@ -15,7 +15,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * Rates on a sheet: each grade (A, B or C) may have rates, a percent with two decimals, each with an
+ * Rates on a sheet: each of the sheet's grades may have rates, a percent with two decimals, each with an
  * optional from-date. A rate applies to claims dated on or after its from-date until the grade's
  * next from-date; one with no from-date applies from the beginning of time. Setting a rate for a
  * grade and from-date that already have one adds a new version: the one it replaces is kept as an
@@ -38,7 +38,6 @@ import java.util.regex.Pattern;
  */
 public final class RateController {
 
-    private static final Set<String> GRADES = Set.of("A", "B", "C");
     private static final Pattern PCT = Pattern.compile("\\d{1,5}(\\.\\d{1,2})?");
 
     private RateController() {
@@ -79,6 +78,7 @@ public final class RateController {
         Checked rate = check(ctx.bodyAsClass(RateBody.class));
         try (Connection c = Database.dataSource().getConnection()) {
             SheetController.today(c, sheet); // refuses a sheet that was never loaded
+            GradeController.requireGrade(c, sheet, rate.grade());
             c.setAutoCommit(false);
             try {
                 lockSheet(c, sheet);
@@ -133,6 +133,9 @@ public final class RateController {
         synchronized (Rollup.lock(sheet)) {
             try (Connection c = Database.dataSource().getConnection()) {
                 SheetController.today(c, sheet); // refuses a sheet that was never loaded
+                for (Checked rate : checked) {
+                    GradeController.requireGrade(c, sheet, rate.grade());
+                }
                 List<String> lines = new ArrayList<>();
                 c.setAutoCommit(false);
                 try {
@@ -163,9 +166,7 @@ public final class RateController {
     /** A rate checked by the form's rules; a failure is refused. */
     private static Checked check(RateBody body) {
         String grade = body == null || body.grade() == null ? "" : body.grade().trim();
-        if (!GRADES.contains(grade)) {
-            throw new BadRequestResponse("the grade must be A, B or C");
-        }
+        GradeController.requireCode(grade);
         String raw = body.pct() == null ? "" : body.pct().trim();
         if (!PCT.matcher(raw).matches()) {
             throw new BadRequestResponse("the rate must be a percent of 0.00 or more, with up to two decimals");

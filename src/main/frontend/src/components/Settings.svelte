@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { gradeCodes } from '../state/grades.svelte';
   import { fig } from '../state/locale.svelte';
   import { session } from '../state/session.svelte';
   import { floor } from '../state/floor.svelte';
@@ -8,7 +9,7 @@
   import { fiscal } from '../state/fiscal.svelte';
   import { PROOF_KINDS, cents } from '../api/claims';
   import { DATE, PCT } from '../api/rates';
-  import { GRADES, type Grade } from '../api/people';
+  import { type Grade } from '../api/people';
   import { DAYS, WHOLE, LIMIT, PERM, PERM_ACTIONS, ROLES, ROUNDING_MODES, STANDING, getSettings, saveSettings, setRole, type PermAction, type Settings, type SettingsChange } from '../api/settings';
 
   const sheet = session.sheet;
@@ -17,7 +18,8 @@
   let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, floorDated: [], latePctDated: [], proofThreshold: null, noteThreshold: null, reviewThreshold: null, permissions: {}, graceDays: null, escalateAfter: null, reviewSla: null, maxOpen: null, scoreMid: null, scoreHigh: null, scoreLog: null, proofKinds: '', defaultGrade: null, entryDate: null, gradeGrace: {}, gradeProofThreshold: {}, pot: null, parent: null, fiscalStartMonth: 1, alertThreshold: null, rounding: null, roundingDated: [], gradeClerkLimit: {} });
 
   /** The settings that are dated, by the key of their fields; each is saved from its from-date. */
-  type DatedKey = 'clerk-limit' | 'clerk-limit-A' | 'clerk-limit-B' | 'clerk-limit-C' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'grace-A' | 'grace-B' | 'grace-C' | 'late-pct' | 'cap' | 'proof-threshold' | 'proof-threshold-A' | 'proof-threshold-B' | 'proof-threshold-C' | 'note-threshold' | 'review-threshold' | 'rounding';
+  // A grade's own dated settings are keyed by the grade's code (A, B, C or one added to the sheet).
+  type DatedKey = 'clerk-limit' | `clerk-limit-${Grade}` | 'floor' | 'terms' | `terms-${Grade}` | `grace-${Grade}` | 'late-pct' | 'cap' | 'proof-threshold' | `proof-threshold-${Grade}` | 'note-threshold' | 'review-threshold' | 'rounding';
   const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', 'clerk-limit-A': '', 'clerk-limit-B': '', 'clerk-limit-C': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'note-threshold': '', 'review-threshold': '', rounding: '' };
   // The from-date typed for each dated setting ('' for the sheet's today).
   let fromValue = $state<Record<DatedKey, string>>({ ...NO_FROM });
@@ -103,7 +105,7 @@
     floorTyped = false;
     termsValue = String(s.terms);
     termsTyped = false;
-    for (const g of GRADES) {
+    for (const g of gradeCodes()) {
       gradeTermsValue[g] = s.gradeTerms[g] === undefined ? '' : String(s.gradeTerms[g]);
       gradeTermsTyped[g] = false;
       gradeGraceValue[g] = s.gradeGrace[g] === undefined ? '' : String(s.gradeGrace[g]);
@@ -178,7 +180,7 @@
 
   /** The from-date typed for a setting, trimmed; undefined for none (the sheet's today). */
   function fromOf(key: DatedKey): string | undefined {
-    const from = fromValue[key].trim();
+    const from = (fromValue[key] ?? '').trim();
     return from === '' ? undefined : from;
   }
 
@@ -191,9 +193,9 @@
       change.clerkLimit = clerkLimit.trim();
       change.clerkLimitFrom = fromOf('clerk-limit');
     }
-    const typedClerks = GRADES.filter((g) => gradeClerkTyped[g]);
+    const typedClerks = gradeCodes().filter((g) => gradeClerkTyped[g]);
     if (typedClerks.length > 0) {
-      change.gradeClerkLimit = Object.fromEntries(typedClerks.map((g) => [g, gradeClerkValue[g].trim()]));
+      change.gradeClerkLimit = Object.fromEntries(typedClerks.map((g) => [g, (gradeClerkValue[g] ?? "").trim()]));
       change.gradeClerkLimitFrom = Object.fromEntries(typedClerks.flatMap((g) => {
         const from = fromOf(`clerk-limit-${g}`);
         return from === undefined ? [] : [[g, from]];
@@ -207,17 +209,17 @@
       change.terms = termsValue.trim();
       change.termsFrom = fromOf('terms');
     }
-    const typedGrades = GRADES.filter((g) => gradeTermsTyped[g]);
+    const typedGrades = gradeCodes().filter((g) => gradeTermsTyped[g]);
     if (typedGrades.length > 0) {
-      change.gradeTerms = Object.fromEntries(typedGrades.map((g) => [g, gradeTermsValue[g].trim()]));
+      change.gradeTerms = Object.fromEntries(typedGrades.map((g) => [g, (gradeTermsValue[g] ?? "").trim()]));
       change.gradeTermsFrom = Object.fromEntries(typedGrades.flatMap((g) => {
         const from = fromOf(`terms-${g}`);
         return from === undefined ? [] : [[g, from]];
       }));
     }
-    const typedGraces = GRADES.filter((g) => gradeGraceTyped[g]);
+    const typedGraces = gradeCodes().filter((g) => gradeGraceTyped[g]);
     if (typedGraces.length > 0) {
-      change.gradeGrace = Object.fromEntries(typedGraces.map((g) => [g, gradeGraceValue[g].trim()]));
+      change.gradeGrace = Object.fromEntries(typedGraces.map((g) => [g, (gradeGraceValue[g] ?? "").trim()]));
       change.gradeGraceFrom = Object.fromEntries(typedGraces.flatMap((g) => {
         const from = fromOf(`grace-${g}`);
         return from === undefined ? [] : [[g, from]];
@@ -237,9 +239,9 @@
       change.proofThreshold = proofThresholdValue.trim();
       change.proofThresholdFrom = fromOf('proof-threshold');
     }
-    const typedProofs = GRADES.filter((g) => gradeProofTyped[g]);
+    const typedProofs = gradeCodes().filter((g) => gradeProofTyped[g]);
     if (typedProofs.length > 0) {
-      change.gradeProofThreshold = Object.fromEntries(typedProofs.map((g) => [g, gradeProofValue[g].trim()]));
+      change.gradeProofThreshold = Object.fromEntries(typedProofs.map((g) => [g, (gradeProofValue[g] ?? "").trim()]));
       change.gradeProofThresholdFrom = Object.fromEntries(typedProofs.flatMap((g) => {
         const from = fromOf(`proof-threshold-${g}`);
         return from === undefined ? [] : [[g, from]];
@@ -385,8 +387,8 @@
       settingsError = `Type the proof kinds as a comma separated list of ${PROOF_KINDS.join(' and ')}, or leave them blank for none.`;
       return;
     }
-    if (change.defaultGrade && !(GRADES as string[]).includes(change.defaultGrade)) {
-      settingsError = `Type the default grade as one of ${GRADES.join(', ')}, or leave it blank for A.`;
+    if (change.defaultGrade && !gradeCodes().includes(change.defaultGrade)) {
+      settingsError = `Type the default grade as one of ${gradeCodes().join(', ')}, or leave it blank for A.`;
       return;
     }
     if (change.entryDate && !(DATE.test(change.entryDate) && !Number.isNaN(Date.parse(change.entryDate)))) {
@@ -464,7 +466,7 @@
       Clerk limit from (blank: the sheet's today)
       <input data-testid="setting-clerk-limit-from" inputmode="numeric" placeholder="YYYY-MM-DD" bind:value={fromValue['clerk-limit']} oninput={() => (clerkLimitTyped = true)} />
     </label>
-    {#each GRADES as g (g)}
+    {#each gradeCodes() as g (g)}
       <p>Clerk limit for grade {g} in force (on the sheet's today; blank: the sheet's): <span data-testid="setting-clerk-limit-{g}-current">{fig(settings.gradeClerkLimit?.[g] ?? '')}</span></p>
       <label>
         Clerk limit for grade {g}: used instead of the sheet's for a claim of a person of grade {g} (blank: none, the sheet's)
@@ -493,7 +495,7 @@
       Terms from (blank: the sheet's today)
       <input data-testid="setting-terms-from" inputmode="numeric" placeholder="YYYY-MM-DD" bind:value={fromValue['terms']} oninput={() => (termsTyped = true)} />
     </label>
-    {#each GRADES as g (g)}
+    {#each gradeCodes() as g (g)}
       <p>Terms for grade {g} in force (days; blank: the sheet's terms): <span data-testid="setting-terms-{g}-current">{settings.gradeTerms[g] ?? ''}</span></p>
       <label>
         Terms for grade {g}: days after its date a claim of a person of grade {g} is due by (blank: the sheet's terms)
@@ -504,7 +506,7 @@
         <input data-testid="setting-terms-{g}-from" inputmode="numeric" placeholder="YYYY-MM-DD" bind:value={fromValue[`terms-${g}`]} oninput={() => (gradeTermsTyped[g] = true)} />
       </label>
     {/each}
-    {#each GRADES as g (g)}
+    {#each gradeCodes() as g (g)}
       <p>Grace for grade {g} in force (days; blank: none): <span data-testid="setting-grace-{g}-current">{settings.gradeGrace[g] ?? ''}</span></p>
       <label>
         Grace for grade {g}: days past its due-by before a claim of a person of grade {g} on its date is overdue, and its late charge counts from (blank: none)
@@ -552,7 +554,7 @@
       Proof threshold from (blank: the sheet's today)
       <input data-testid="setting-proof-threshold-from" inputmode="numeric" placeholder="YYYY-MM-DD" bind:value={fromValue['proof-threshold']} oninput={() => (proofThresholdTyped = true)} />
     </label>
-    {#each GRADES as g (g)}
+    {#each gradeCodes() as g (g)}
       <p>Proof threshold for grade {g} in force (blank: the sheet's): <span data-testid="setting-proof-threshold-{g}-current">{fig(settings.gradeProofThreshold[g] ?? '')}</span></p>
       <label>
         Proof threshold for grade {g}: used instead of the sheet's for a claim of a person of grade {g} on its date (blank: none, the sheet's)

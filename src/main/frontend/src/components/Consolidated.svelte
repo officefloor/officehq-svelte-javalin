@@ -2,7 +2,7 @@
   import { fig } from '../state/locale.svelte';
   import { money, STATUSES } from '../api/claims';
 
-  const GRADES = ['A', 'B', 'C'] as const;
+  import { gradeCodes } from '../state/grades.svelte';
 
   let { peopleCount, dueTotal, overdueTotal, gradeDue, statusCounts }: {
     /** People on the sheet and on all its descendants, each counted once (matching names or aliases are one). */
@@ -17,13 +17,16 @@
     /** Per status, the count of claims in it over the tree. */
     statusCounts: Record<string, number>;
   } = $props();
+
+  // The sheet's grades, then any other grade a sheet in the tree has.
+  let grades = $derived([...gradeCodes(), ...Object.keys(gradeDue).filter((g) => !gradeCodes().includes(g))]);
 </script>
 
 <section data-testid="consolidated">
   <span>Consolidated: people <span data-testid="consolidated-people-count">{peopleCount}</span></span>
   <span>due <span data-testid="consolidated-due-total">{fig(money(dueTotal))}</span></span>
   <span>overdue <span data-testid="consolidated-overdue-total">{fig(money(overdueTotal))}</span></span>
-  {#each GRADES as g (g)}
+  {#each grades as g (g)}
     <span>grade {g} due <span data-testid="consolidated-grade-{g}-due-total">{fig(money(gradeDue[g] ?? 0))}</span></span>
   {/each}
   {#each STATUSES as s (s)}

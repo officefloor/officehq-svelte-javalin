@@ -20,12 +20,11 @@ import java.util.NavigableMap;
 import java.util.Set;
 
 /**
- * People on a sheet: each has a name (required) and a grade (A, B or C), listed by their position
+ * People on a sheet: each has a name (required) and a grade (one of the sheet's), listed by their position
  * (a new person goes to the end; see {@link #move}), each with their claims (newest first).
  */
 public final class PersonController {
 
-    private static final Set<String> GRADES = Set.of("A", "B", "C");
 
     private PersonController() {
     }
@@ -563,9 +562,7 @@ public final class PersonController {
             throw new BadRequestResponse("a grade is required");
         }
         String grade = body.grade() == null ? "" : body.grade().trim();
-        if (!GRADES.contains(grade)) {
-            throw new BadRequestResponse("the grade must be A, B or C");
-        }
+        GradeController.requireCode(grade);
         String rawFrom = body.from() == null ? "" : body.from().trim();
         LocalDate from = null;
         if (!rawFrom.isEmpty()) {
@@ -595,6 +592,7 @@ public final class PersonController {
                         }
                     }
                 }
+                GradeController.requireGrade(c, sheet, grade);
                 boolean retiredGrade = GradeController.isRetired(c, sheet, grade);
                 for (long personId : ordered) {
                     // a retired grade cannot be chosen: a person is refused it unless, with no from-date,
@@ -1323,9 +1321,7 @@ public final class PersonController {
             throw new BadRequestResponse("a name is required");
         }
         String grade = body.grade() == null ? "" : body.grade().trim();
-        if (!GRADES.contains(grade)) {
-            throw new BadRequestResponse("the grade must be A, B or C");
-        }
+        GradeController.requireCode(grade);
         String terms = body.terms() == null ? "" : body.terms().trim();
         if (!terms.isEmpty()) {
             if (!terms.matches("\\d{1,6}")) {
