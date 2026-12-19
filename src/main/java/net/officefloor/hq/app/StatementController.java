@@ -413,7 +413,7 @@ public final class StatementController {
     }
 
     /**
-     * The figure a claim has now: its settled due, else (unless PENDING) its bound figure, else its rate figure
+     * The figure a claim has now: its settled due, else its bound figure, else its rate figure
      * from the rates that apply to it (see {@link #forClaim}) (no floor: the floor is applied last, see {@link #due}) (null: n/a). A rate figure rounds by the sheet's policy
      * date (see {@link #rounding}).
      */
@@ -421,7 +421,7 @@ public final class StatementController {
         if (claim.settledDue() != null) {
             return new BigDecimal(claim.settledDue());
         }
-        if (claim.stated() && !claim.status().equals("PENDING")) { // a pending claim's figure is live
+        if (claim.stated()) {
             return claim.statedDue() == null ? null : new BigDecimal(claim.statedDue());
         }
         return ClaimController.due(new BigDecimal(claim.amount()),

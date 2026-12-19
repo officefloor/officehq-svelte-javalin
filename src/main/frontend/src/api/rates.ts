@@ -194,12 +194,12 @@ export function personRateOn(rates: Rates, grades: GradeFrom[], date: string): s
 }
 
 /** A claim's figure in cents: the figure fixed when it was settled, or else the figure its person's
- *  last statement bound it to (unless it is PENDING: then it is live), or else (live) its rate figure: its
+ *  last statement bound it to (OPEN or PENDING alike), or else (live) its rate figure: its
  *  amount times the rate in force on its date (among those that apply to it, see ratesForClaim) of the grade its person has in force on its date (no floor:
  *  the floor is applied last, see claimDueCents); null when it has none. */
 export function claimFigureCents(c: Claim, rates: Rates, grades: GradeFrom[], late: Late): number | null {
   if (c.settledDue !== null) return cents(c.settledDue);
-  if (c.stated && c.status !== 'PENDING') return c.statedDue === null ? null : cents(c.statedDue);
+  if (c.stated) return c.statedDue === null ? null : cents(c.statedDue);
   return dueCents(cents(c.amount), personRateOn(ratesForClaim(rates, c.added), grades, c.date), rounding(c, late));
 }
 

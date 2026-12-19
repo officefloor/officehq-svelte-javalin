@@ -902,7 +902,7 @@ public final class ClaimController {
         // A voided claim keeps its number; numbers are never reused.
         String extra = "";
         if (before.status().equals("SETTLED")) {
-            // A pending claim's live figure is frozen on approval; an open one's as it would be settled.
+            // A claim's figure (its bound one while a statement binds it) is frozen on approval or settle.
             BigDecimal due = fixDue(c, sheet, claimId, approving ? "PENDING" : "OPEN");
             extra = " due=" + (due == null ? "n/a" : due.toPlainString());
         }
@@ -2149,7 +2149,7 @@ public final class ClaimController {
 
     /**
      * The due a claim would have fixed if it were settled now (see fixDue) from the status given
-     * (OPEN: bound by a statement; PENDING: live), with its late charge as it is today on top; null
+     * (bound by a statement while one binds it, whether OPEN or PENDING), with its late charge as it is today on top; null
      * when it has none.
      */
     private static BigDecimal dueNow(Connection c, String sheet, long claimId, String asStatus)
