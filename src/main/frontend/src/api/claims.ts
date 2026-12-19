@@ -181,9 +181,13 @@ export function lockedBy(body: unknown): string | null {
 }
 
 /** Open, settle, void, approve, reject (with a reason), delete or restore a claim; the server refuses a change its
- *  status does not allow. */
-export function changeClaimStatus(sheet: string, id: number, action: ClaimAction, reason?: string): Promise<Claim> {
-  return postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/${action}`, reason === undefined ? {} : { reason });
+ *  status does not allow. A settle may name a date (on, YYYY-MM-DD) on or before the sheet's today: its
+ *  frozen figure is then the claim's due as the sheet stood at the end of that day. */
+export function changeClaimStatus(sheet: string, id: number, action: ClaimAction, reason?: string, on?: string): Promise<Claim> {
+  const body: { reason?: string; on?: string } = {};
+  if (reason !== undefined) body.reason = reason;
+  if (on !== undefined) body.on = on;
+  return postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/${action}`, body);
 }
 
 /** Hold an OPEN or PENDING claim, or release a held one; the server refuses any other status. */

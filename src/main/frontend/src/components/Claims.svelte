@@ -97,6 +97,9 @@
   /** The reason typed for rejecting each pending claim, by claim id. */
   let rejectReasons = $state<Record<number, string>>({});
 
+  /** The date typed to settle each claim as of (blank: settled as it stands now), by claim id. */
+  let settleDates = $state<Record<number, string>>({});
+
   // The server decides whether the claim's status allows the change (a VOID claim cannot
   // change; a steward may void a SETTLED one within 7 days of its settlement), so a screen showing
   // a stale status never refuses a change another user made allowed.
@@ -117,9 +120,18 @@
         return;
       }
     }
+    let on: string | undefined;
+    if (action === 'settle') {
+      on = (settleDates[c.id] ?? '').trim() || undefined;
+      if (on !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(on)) {
+        actionError = { id: c.id, message: 'Type the date to settle this claim as of (YYYY-MM-DD), or leave it blank.' };
+        return;
+      }
+    }
     try {
-      const saved = await changeClaimStatus(session.sheet, c.id, action, reason);
+      const saved = await changeClaimStatus(session.sheet, c.id, action, reason, on);
       if (action === 'reject') delete rejectReasons[c.id];
+      if (action === 'settle') delete settleDates[c.id];
       if (action === 'void') delete voidChoices[c.id];
       onchange(claims.map((x) => (x.id === saved.id ? saved : x)));
     } catch (e) {
@@ -131,6 +143,10 @@
           ? `This claim's due is above the note threshold, so it needs a note before it can be opened.`
           : e instanceof HttpError && e.status === 422
           ? `This claim's due is above the proof threshold, so it needs a proof (of each of the sheet's proof kinds, when it lists any) before it can be ${DONE[action]}.`
+          : e instanceof HttpError && e.status === 400 && action === 'settle' && on !== undefined
+          ? 'A claim cannot be settled as of a date after the sheet\'s today.'
+          : e instanceof HttpError && e.status === 409 && action === 'settle' && on !== undefined && c.status === 'OPEN' && !deferred(c, session.today)
+          ? `This claim was not on the sheet on ${on}, so it cannot be settled as of that date.`
           : e instanceof HttpError && e.status === 409 && action === 'settle' && deferred(c, session.today)
           ? `This claim is deferred until ${c.deferredUntil}, so it cannot be settled yet.`
           : e instanceof HttpError && e.status === 400 && action === 'void'
@@ -810,6 +826,8 @@
         </select>
         <button type="button" data-testid="claim-proof" onclick={() => addProof(c)}>Add proof</button>
         <button type="button" data-testid="claim-open" onclick={() => act(c, 'open')}>Open</button>
+        <input type="date" data-testid="claim-settle-date" aria-label="Settle as of"
+          bind:value={() => settleDates[c.id] ?? '', (v) => { settleDates[c.id] = v; if (actionError?.id === c.id) actionError = null; }} />
         <button type="button" data-testid="claim-settle" onclick={() => act(c, 'settle')}>Settle</button>
         <input type="date" data-testid="claim-defer-date" aria-label="Defer until"
           bind:value={() => deferDates[c.id] ?? '', (v) => { deferDates[c.id] = v; if (actionError?.id === c.id) actionError = null; }} />

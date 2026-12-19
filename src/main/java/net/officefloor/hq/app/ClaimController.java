@@ -699,6 +699,21 @@ public final class ClaimController {
         }
     }
 
+    /** The due a settle as of a date freezes (null: n/a), as the sheet stood at the end of that date. */
+    private record AsOfDue(BigDecimal due) {
+    }
+
+    /** Whether the connection's sheet has the claim. */
+    private static boolean claimExists(Connection c, String sheet, long claimId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM claim WHERE id = ? AND sheet_id = ?")) {
+            ps.setLong(1, claimId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+
     /** A status change: the statuses it may be taken from, the status it sets and its audit event. */
     private record Transition(List<String> from, String to, String event) {
     }
@@ -714,7 +729,7 @@ public final class ClaimController {
             "restore", new Transition(List.of("DELETED"), "DRAFT", "CLAIM_RESTORED"));
 
     /** The request body of a status change: a reject's reason, or a void's (from the sheet's list; ignored by any other change). */
-    public record ActionBody(String reason) {
+    public record ActionBody(String reason, String on) {
     }
 
     /**
@@ -732,7 +747,10 @@ public final class ClaimController {
      * While the sheet has void reasons (see {@link VoidReasonController}), a void must name one of them
      * (else 400); it is kept on the claim and CLAIM_VOIDED ends with reason=<it>. A DRAFT claim may be
      * deleted (to DELETED: it counts nowhere and can be neither edited, opened nor voided); a DELETED
-     * claim may be restored to DRAFT only on the sheet's today it was deleted (else 409).
+     * claim may be restored to DRAFT only on the sheet's today it was deleted (else 409). A settle may
+     * name a date ({@code on}): its frozen figure is then the claim's due as the sheet stood at the end
+     * of that day (see {@link History#asOf}), and CLAIM_SETTLED ends with on=<the date>; a date after
+     * the sheet's today is refused (400), as is a claim the sheet did not have then (409).
      */
     public static void changeStatus(Context ctx) throws SQLException {
         String user = SheetController.user(ctx);
@@ -753,10 +771,22 @@ public final class ClaimController {
             ActionBody body = ctx.body().isBlank() ? null : ctx.bodyAsClass(ActionBody.class);
             reason = body == null || body.reason() == null ? "" : body.reason().trim();
         }
+        LocalDate on = null;
+        if (t.event().equals("CLAIM_SETTLED")) {
+            ActionBody body = ctx.body().isBlank() ? null : ctx.bodyAsClass(ActionBody.class);
+            String raw = body == null || body.on() == null ? "" : body.on().trim();
+            if (!raw.isEmpty()) {
+                try {
+                    on = LocalDate.parse(raw);
+                } catch (DateTimeParseException e) {
+                    throw new BadRequestResponse("the settle date is not a date");
+                }
+            }
+        }
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             try {
-                Changed changed = transition(c, sheet, user, claimId, t, reason);
+                Changed changed = transition(c, sheet, user, claimId, t, reason, false, on);
                 // Recorded while the rows are still locked, so audit lines follow the order of the changes.
                 changed.lines().forEach(Audit::record);
                 c.commit();
@@ -790,6 +820,29 @@ public final class ClaimController {
      */
     private static Changed transition(Connection c, String sheet, String user, long claimId, Transition t,
             String reason, boolean judgedElsewhere) throws SQLException {
+        return transition(c, sheet, user, claimId, t, reason, judgedElsewhere, null);
+    }
+
+    /**
+     * As {@link #transition(Connection, String, String, long, Transition, String, boolean)}; a settle
+     * with a date (on) freezes the claim's due as the sheet stood at the end of that day.
+     */
+    private static Changed transition(Connection c, String sheet, String user, long claimId, Transition t,
+            String reason, boolean judgedElsewhere, LocalDate on) throws SQLException {
+        // A settle as of a date: the due it would freeze, as worked out at the end of that day.
+        AsOfDue asOfDue = null;
+        if (on != null && t.event().equals("CLAIM_SETTLED")) {
+            if (on.isAfter(SheetController.today(c, sheet))) {
+                throw new BadRequestResponse("a claim may not be settled as of a date after the sheet's today");
+            }
+            requireClaim(c, sheet, claimId);
+            try (History.AsOf then = History.asOf(sheet, on)) {
+                if (!claimExists(then.connection(), sheet, claimId)) {
+                    throw new ConflictResponse("the claim was not on the sheet on that date");
+                }
+                asOfDue = new AsOfDue(dueNow(then.connection(), sheet, claimId, "OPEN"));
+            }
+        }
         PeriodController.requireOpenOn(c, sheet, LocalDate.parse(requireClaim(c, sheet, claimId).dueBy()));
         boolean approving = t.event().equals("CLAIM_APPROVED");
         boolean rejecting = t.event().equals("CLAIM_REJECTED");
@@ -899,7 +952,7 @@ public final class ClaimController {
         if (opening && needsNote(c, sheet, claimId)) {
             throw new HttpResponseException(422, "this claim's due is above the note threshold: add a note before opening it");
         }
-        if (settling && !judgedElsewhere && needsProof(c, sheet, claimId, approving ? "PENDING" : "OPEN")) {
+        if (settling && !judgedElsewhere && needsProof(c, sheet, claimId, approving ? "PENDING" : "OPEN", asOfDue)) {
             throw new HttpResponseException(422, "this claim's due is above the proof threshold: add a proof before settling it");
         }
         String event = t.event();
@@ -913,7 +966,7 @@ public final class ClaimController {
             // Settled one at a time unless a bulk settle numbers it (see #bulkSettle).
             setSettleBatch(c, sheet, claimId, null);
         }
-        if (settling && !approving && aboveClerkLimit(c, sheet, claimId, user)) {
+        if (settling && !approving && aboveClerkLimit(c, sheet, claimId, user, asOfDue)) {
             // Waits for a steward's approval instead of settling.
             setStatus(c, sheet, claimId, "PENDING");
             event = "CLAIM_PENDING";
@@ -928,8 +981,12 @@ public final class ClaimController {
         String extra = "";
         if (before.status().equals("SETTLED")) {
             // A claim's figure (its bound one while a statement binds it) is frozen on approval or settle.
-            BigDecimal due = fixDue(c, sheet, claimId, approving ? "PENDING" : "OPEN");
+            BigDecimal due = asOfDue == null ? fixDue(c, sheet, claimId, approving ? "PENDING" : "OPEN")
+                    : fixDue(c, sheet, claimId, asOfDue.due());
             extra = " due=" + (due == null ? "n/a" : due.toPlainString());
+        }
+        if (asOfDue != null && event.equals("CLAIM_SETTLED")) {
+            extra += " on=" + on;
         }
         if (rejecting) {
             extra = " reason=" + reason;
@@ -1990,7 +2047,12 @@ public final class ClaimController {
      */
     private static BigDecimal fixDue(Connection c, String sheet, long claimId, String asStatus)
             throws SQLException {
-        BigDecimal due = dueNow(c, sheet, claimId, asStatus);
+        return fixDue(c, sheet, claimId, dueNow(c, sheet, claimId, asStatus));
+    }
+
+    /** Freezes the due given (none when null) as the claim's settled due; answers it. */
+    private static BigDecimal fixDue(Connection c, String sheet, long claimId, BigDecimal due)
+            throws SQLException {
         if (due == null) {
             return null;
         }
@@ -2012,6 +2074,12 @@ public final class ClaimController {
      */
     private static boolean aboveClerkLimit(Connection c, String sheet, long claimId, String user)
             throws SQLException {
+        return aboveClerkLimit(c, sheet, claimId, user, null);
+    }
+
+    /** As {@link #aboveClerkLimit(Connection, String, long, String)}, judging the as-of due when given. */
+    private static boolean aboveClerkLimit(Connection c, String sheet, long claimId, String user, AsOfDue asOfDue)
+            throws SQLException {
         if (SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
             return false;
         }
@@ -2022,7 +2090,7 @@ public final class ClaimController {
         if (limit == null) {
             return false;
         }
-        BigDecimal due = dueNow(c, sheet, claimId, "OPEN");
+        BigDecimal due = asOfDue != null ? asOfDue.due() : dueNow(c, sheet, claimId, "OPEN");
         return due != null && due.compareTo(limit) > 0;
     }
 
@@ -2033,6 +2101,12 @@ public final class ClaimController {
      * With no threshold, or a claim whose due is n/a, a proof is not needed.
      */
     private static boolean needsProof(Connection c, String sheet, long claimId, String asStatus)
+            throws SQLException {
+        return needsProof(c, sheet, claimId, asStatus, null);
+    }
+
+    /** As {@link #needsProof(Connection, String, long, String)}, judging the as-of due when given. */
+    private static boolean needsProof(Connection c, String sheet, long claimId, String asStatus, AsOfDue asOfDue)
             throws SQLException {
         Claim claim = requireClaim(c, sheet, claimId);
         List<String> kinds = SettingsController.proofKinds(c, sheet);
@@ -2049,7 +2123,7 @@ public final class ClaimController {
         if (threshold == null) {
             return false;
         }
-        BigDecimal due = dueNow(c, sheet, claimId, asStatus);
+        BigDecimal due = asOfDue != null ? asOfDue.due() : dueNow(c, sheet, claimId, asStatus);
         return due != null && due.compareTo(threshold) > 0;
     }
 
