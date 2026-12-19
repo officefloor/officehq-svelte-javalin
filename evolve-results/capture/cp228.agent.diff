@@ -1,0 +1,64 @@
+diff --git a/src/main/java/net/officefloor/hq/app/PeriodController.java b/src/main/java/net/officefloor/hq/app/PeriodController.java
+index cc5d532e..a6ffa4b1 100644
+--- a/src/main/java/net/officefloor/hq/app/PeriodController.java
++++ b/src/main/java/net/officefloor/hq/app/PeriodController.java
+@@ -442,7 +442,8 @@ public final class PeriodController {
+      * does, then adds each person's open figure at the end of the old year's last period (the figures
+      * of their counting claims due by a day in a period of the old year, OPEN or PENDING at that
+      * period's end) to their opening balance for the new year's first period, each audited as
+-     * OPENING_SET (a person whose figure is 0.00 is left out), then audits ROLLOVER. A year that is not
++     * OPENING_SET (a person whose figure is 0.00 is left out), then audits ROLLOVER, then soft-closes every period of the old year still open, in start-date
++     * order, each as a soft close would (PERIOD_SOFT_CLOSED). A year that is not
+      * four digits is refused (400), a year with no periods (409); a refusal writes nothing. A period of
+      * the old year is one whose from-date falls in it. A year already rolled over (and not undone) sets
+      * no opening balances again. Each rollover is recorded (who, the sheet-today, the periods made and
+@@ -563,6 +564,26 @@ public final class PeriodController {
+                     }
+                 }
+                 lines.add("ROLLOVER sheet=" + sheet + " by=" + user + " fy=FY" + raw + " periods=" + made);
++                // Every period of the old year still open is soft-closed, in start-date order.
++                record Open(long id, String name, LocalDate from, LocalDate to) {
++                }
++                List<Open> stillOpen = new ArrayList<>();
++                try (PreparedStatement ps = c.prepareStatement(
++                        "SELECT id, name, from_date, to_date FROM period WHERE sheet_id = ? AND from_date >= ? AND from_date <= ?"
++                                + " AND closed = FALSE AND soft_closed = FALSE ORDER BY from_date, id FOR UPDATE")) {
++                    ps.setString(1, sheet);
++                    ps.setDate(2, Date.valueOf(yearFrom));
++                    ps.setDate(3, Date.valueOf(yearTo));
++                    try (ResultSet rs = ps.executeQuery()) {
++                        while (rs.next()) {
++                            stillOpen.add(new Open(rs.getLong(1), rs.getString(2), rs.getDate(3).toLocalDate(),
++                                    rs.getDate(4).toLocalDate()));
++                        }
++                    }
++                }
++                for (Open o : stillOpen) {
++                    closeLocked(c, sheet, user, o.id(), o.name(), o.from(), o.to(), false, true, lines::add);
++                }
+                 c.commit();
+             } catch (RuntimeException | SQLException e) {
+                 c.rollback();
+@@ -795,6 +816,13 @@ public final class PeriodController {
+      */
+     private static void closeLocked(Connection c, String sheet, String user, long periodId, String name,
+             LocalDate from, LocalDate to, boolean auto, boolean soft) throws SQLException {
++        closeLocked(c, sheet, user, periodId, name, from, to, auto, soft, Audit::record);
++    }
++
++    /** As above, handing the audit line to {@code audit} (so a caller may record it after commit). */
++    private static void closeLocked(Connection c, String sheet, String user, long periodId, String name,
++            LocalDate from, LocalDate to, boolean auto, boolean soft, java.util.function.Consumer<String> audit)
++            throws SQLException {
+         // A soft-closed period's figures are fixed afresh.
+         try (PreparedStatement ps = c.prepareStatement("DELETE FROM period_person_total WHERE period_id = ?")) {
+             ps.setLong(1, periodId);
+@@ -834,7 +862,7 @@ public final class PeriodController {
+             ps.executeBatch();
+         }
+         PoolController.freezeCuts(c, sheet, periodId);
+-        Audit.record((soft ? "PERIOD_SOFT_CLOSED" : "PERIOD_CLOSED") + " sheet=" + sheet + " by=" + user + " period=" + name
++        audit.accept((soft ? "PERIOD_SOFT_CLOSED" : "PERIOD_CLOSED") + " sheet=" + sheet + " by=" + user + " period=" + name
+                 + " total=" + total.toPlainString() + (auto ? " auto=yes" : ""));
+     }
+ 
