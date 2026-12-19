@@ -9,7 +9,7 @@
   import type { Rates } from '../api/rates';
   import { DATE } from '../api/rates';
   import { fiscal, fiscalYear } from '../state/fiscal.svelte';
-  import { addPeriod, generatePeriods, generateFiscalYear, generateQuarters, rolloverYear, undoRollover, importOpenings, closePeriod, softClosePeriod, reopenPeriod, lockPeriod, periodDueCents, type Period } from '../api/periods';
+  import { addPeriod, generatePeriods, generateFiscalYear, generateQuarters, rolloverYear, undoRollover, importOpenings, closePeriod, softClosePeriod, reopenPeriod, lockPeriod, periodDueCents, periodClaimsCount, type Period } from '../api/periods';
 
   // What a claim's late charge is worked out from.
   let lateTerms = $derived({ today: viewDay(), pct: late.pct, policyDate: late.policyDate, rounding: late.rounding });
@@ -296,6 +296,7 @@
           <span data-testid="period-name">{p.name}</span>
           <span data-testid="period-from">{p.from}</span> to <span data-testid="period-to">{p.to}</span>
           <span>due <span data-testid="period-due-total">{fig(money(periodDueCents(p, people, rates, floor.dated, lateTerms)))}</span></span>
+          <span>claims <span data-testid="period-claims-count">{periodClaimsCount(p, people)}</span></span>
           <span>cap <span data-testid="period-cap">{fig(p.cap ?? '')}</span></span>
           <span data-testid="period-fy">{fiscalYear(p.from, fiscal.startMonth)}</span>
           <span>closed <span data-testid="period-closed">{p.closed ? 'yes' : p.softClosed ? 'soft' : 'no'}</span></span>

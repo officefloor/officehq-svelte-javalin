@@ -206,6 +206,12 @@ export function statusAt(c: Claim, day: string): ClaimStatus | null {
   return status;
 }
 
+/** How many claims belong to a period: those due by a day in it, VOID and DELETED claims left out. */
+export function periodClaimsCount(period: Period, people: Person[]): number {
+  return people.reduce((n, p) => n + p.claims.filter((c) =>
+    c.dueBy >= period.from && c.dueBy <= period.to && c.status !== 'VOID' && c.status !== 'DELETED').length, 0);
+}
+
 /** A period's due-total in cents: the sum of everyone's due-total for it. */
 export function periodDueCents(period: Period, people: Person[], rates: Rates, floor: DatedValue[], late: Late): number {
   return people.reduce((sum, p) => sum + personPeriodDueCents(period, p, rates, floor, late), 0);
