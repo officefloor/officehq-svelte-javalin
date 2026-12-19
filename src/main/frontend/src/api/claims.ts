@@ -56,8 +56,7 @@ export interface Claim {
   remindedOn: string | null;
   /** Whether a steward waived the claim's late charge: a waived claim bears none from then on. */
   waived: boolean;
-  /** Whether the claim is held: an OPEN or PENDING held claim not bound by a statement counts in no
-   *  live total, as a held person's claims do. */
+  /** Whether the claim is held: a held claim still counts in every total. */
   held: boolean;
   /** The grace days in force on its date for the grade its person has in force on its date (0 for
    *  none): it is overdue only once its due-by plus them is before the sheet's today. */

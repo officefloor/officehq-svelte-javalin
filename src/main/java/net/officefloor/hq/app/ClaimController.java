@@ -50,8 +50,7 @@ public final class ClaimController {
      * The comments are the claim's comments, oldest first, each as {@code <user> on <date>: <text>} (see {@link #addComment}).
      * The edited-by is the user who last edited the claim (its form or its row's amount entry); null when never
      * edited. Like its opener, that user may not settle or approve it.
-     * Held is whether the claim is held (see {@link #hold}): an OPEN or PENDING held claim not bound by a
-     * statement counts in no live total, as a held person's claims do.
+     * Held is whether the claim is held (see {@link #hold}): a held claim still counts in every total.
      * The settle batch is the number of the bulk settle that settled it (or made it PENDING); null
      * when it was settled one at a time, or never settled (see {@link #bulkSettle}).
      * The lines are the claim's lines, in the order added, each as {@code <label> <qty> x <unit>} (see
@@ -1169,9 +1168,8 @@ public final class ClaimController {
 
     /**
      * POST /api/sheets/{id}/claims/{claimId}/hold — toggles an OPEN or PENDING claim's hold: a claim not
-     * held is held (CLAIM_HELD), a held one released (CLAIM_RELEASED). While held, the claim counts in
-     * no live total, as a held person's claims do, unless a statement binds it (its bound figure stays
-     * in). Refused (409), writing nothing, for a claim in any other status.
+     * held is held (CLAIM_HELD), a held one released (CLAIM_RELEASED). A held claim still counts in
+     * every total. Refused (409), writing nothing, for a claim in any other status.
      */
     public static void hold(Context ctx) throws SQLException {
         String user = SheetController.user(ctx);

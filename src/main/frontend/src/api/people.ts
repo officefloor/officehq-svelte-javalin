@@ -28,8 +28,8 @@ export function nameWithGrade(p: Person, date: string): string {
   return `${p.name} (${gradeOn(p.grades, date) ?? p.grade})`;
 }
 
-/** A hold of a person: from a date to an optional to-date (inclusive). Their OPEN and PENDING
- *  claims dated within it count in no live total, unless a statement binds them. */
+/** A hold of a person: from a date to an optional to-date (inclusive). While a hold is in
+ *  force on the sheet's today the person gets no cut of the pools; their claims still count in every total. */
 export interface Hold {
   /** YYYY-MM-DD. */
   from: string;
@@ -119,18 +119,18 @@ export function retiredOn(p: Person, today: string): boolean {
 }
 
 /** The person's claims that count in the live totals on the sheet's today: OPEN, PENDING and SETTLED
- *  ones, less the deferred ones and the OPEN and PENDING ones not bound by a statement that are held,
- *  or dated within one of the person's holds, or are the person's once today reaches their retirement date. */
+ *  ones, less the deferred ones and the OPEN and PENDING ones not bound by a statement once today reaches
+ *  the person's retirement date. A hold (the person's or the claim's) takes no claim out of any total: it
+ *  only takes the person's cut of the pools. */
 export function liveClaims(p: Person, today: string): Claim[] {
   const retired = retiredOn(p, today);
   return p.claims.filter((c) => !deferred(c, today) && (c.status === 'SETTLED' || c.stated
-    || !((c.status === 'OPEN' || c.status === 'PENDING') && (retired || c.held || p.holds.some((h) => holdCovers(h, c.date))))));
+    || !((c.status === 'OPEN' || c.status === 'PENDING') && retired)));
 }
 
-/** A person's claims that count toward claimed on the sheet's today: as liveClaims, except that a hold
- *  (the person's or the claim's) does not take a claim out — only the due figures leave while held. */
+/** A person's claims that count toward claimed on the sheet's today: as liveClaims (a hold takes none out). */
 export function claimedClaims(p: Person, today: string): Claim[] {
-  return liveClaims({ ...p, holds: [], claims: p.claims.map((c) => (c.held ? { ...c, held: false } : c)) }, today);
+  return liveClaims(p, today);
 }
 
 /** How many days up to and including the sheet's today a claim's date may lie in for the person to be active. */

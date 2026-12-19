@@ -19,7 +19,7 @@ import java.util.Map;
 
 /**
  * Statements taken for a person. Taking one records the person's due-total at that moment and binds
- * every claim of theirs that counts (see PersonController.countsLive: an OPEN claim dated within a hold of theirs, or of a person whose retirement date today has reached, does not, unless already bound) to the due it shows then, late charge and floor included (a claim already bound keeps its bound figure); a claim that does
+ * every claim of theirs that counts (see PersonController.countsLive: an OPEN claim of a person whose retirement date today has reached does not, unless already bound) to the due it shows then, late charge and floor included (a claim already bound keeps its bound figure); a claim that does
  * not count is unbound. A bound claim shows and totals its bound figure, whatever later rate or grade
  * changes, or a later sheet's today, would make it, until the person's next statement. A settled claim's fixed figure is
  * unaffected.

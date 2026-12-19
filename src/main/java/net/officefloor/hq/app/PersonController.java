@@ -807,8 +807,8 @@ public final class PersonController {
     /**
      * POST /api/sheets/{id}/people/{personId}/hold — add a hold to a person, from a date (the sheet's
      * today when blank) to an optional to-date (inclusive). A person may have several holds; a hold ends
-     * on its to-date. Their OPEN and PENDING claims dated within a hold count in no live total, unless
-     * bound by a statement; their other claims still do. Refused (400) for a to-date before the from-date.
+     * on its to-date. Their claims still count in every total; while a hold
+     * is in force on the sheet's today the person gets no cut of the pools (see PoolController). Refused (400) for a to-date before the from-date.
      */
     public static void hold(Context ctx) throws SQLException {
         String user = SheetController.user(ctx);
@@ -1164,8 +1164,10 @@ public final class PersonController {
     }
 
     /** Whether a claim of a person counts in the live totals: OPEN, PENDING and SETTLED claims do, but an
-     *  OPEN or PENDING claim that is held, or dated within one of the person's holds, does not, unless a statement binds it,
-     *  and a deferred claim does not at all. */
+     *  OPEN or PENDING claim of a retired person does not, unless a statement binds it, and a deferred claim
+     *  does not at all. A hold (the person's or the claim's) no longer takes a claim out of any total: it
+     *  only takes the person's cut of the pools (see PoolController). The holds are kept in the signature
+     *  for the callers. */
     static boolean countsLive(ClaimController.Claim claim, List<Hold> holds, boolean retired) {
         if (claim.deferred()) {
             return false;
@@ -1176,7 +1178,7 @@ public final class PersonController {
         if (!claim.status().equals("OPEN") && !claim.status().equals("PENDING")) {
             return false;
         }
-        return claim.stated() || (!retired && !claim.held() && holds.stream().noneMatch(h -> h.covers(claim.date())));
+        return claim.stated() || !retired;
     }
 
     /** Whether a claim of a person counts toward claimed: as {@link #countsLive}, except that a hold
