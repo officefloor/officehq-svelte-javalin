@@ -38,7 +38,7 @@ public final class ClaimController {
     /**
      * A claim as the front end sees it; the amount has two decimals. The settled due is the due fixed
      * when the claim was settled, with two decimals; null when it has none (its due is then live).
-     * Stated is whether the person's last statement bound the claim; the stated due is the figure it
+     * Stated is whether the person's last statement bound the claim; the stated due is the due (late charge and floor included) it
      * was bound to (null when it had none, or when it is not bound). A correction's corrects date is
      * the date of the claim it corrects (null for any other claim): it rounds by that date. The due-by
      * was fixed when the claim was created (see {@link #termsFor}). The log is the claim's status log,

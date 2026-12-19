@@ -204,12 +204,13 @@ export function claimFigureCents(c: Claim, rates: Rates, grades: GradeFrom[], la
 }
 
 /** A claim's due in cents: a settled claim's frozen figure; else the greater of the sheet's floor in
- *  force on its date and its figure with its late charge on top. The charge is never bound by a
- *  statement (it follows the sheet's today). A correction has no floor and no charge. Null when it
+ *  force on its date and its figure with its late charge on top. A claim bound by a statement shows
+ *  the due it was bound to as is (late charge and floor included: it no longer follows the sheet's
+ *  today). A correction has no floor and no charge. Null when it
  *  has no figure. */
 export function claimDueCents(c: Claim, rates: Rates, grades: GradeFrom[], floor: DatedValue[], late: Late): number | null {
   const figure = claimFigureCents(c, rates, grades, late);
-  if (figure === null || c.settledDue !== null) return figure;
+  if (figure === null || c.settledDue !== null || c.stated) return figure;
   const due = figure + lateCents(c, figure, late);
   return correction(c) ? due : Math.max(due, cents(valueOn(floor, c.date, START_FLOOR)));
 }

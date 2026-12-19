@@ -19,9 +19,9 @@ import java.util.Map;
 
 /**
  * Statements taken for a person. Taking one records the person's due-total at that moment and binds
- * every claim of theirs that counts (see PersonController.countsLive: an OPEN claim dated within a hold of theirs, or of a person whose retirement date today has reached, does not, unless already bound) to the figure it has then; a claim that does
+ * every claim of theirs that counts (see PersonController.countsLive: an OPEN claim dated within a hold of theirs, or of a person whose retirement date today has reached, does not, unless already bound) to the due it shows then, late charge and floor included (a claim already bound keeps its bound figure); a claim that does
  * not count is unbound. A bound claim shows and totals its bound figure, whatever later rate or grade
- * changes would make it, until the person's next statement. A settled claim's fixed figure is
+ * changes, or a later sheet's today, would make it, until the person's next statement. A settled claim's fixed figure is
  * unaffected.
  */
 public final class StatementController {
@@ -182,13 +182,13 @@ public final class StatementController {
                 continue;
             }
             count++;
-            BigDecimal figure = figure(claim, ratesFor(rates, grades, LocalDate.parse(claim.date())), floor, late);
-            if (figure != null) {
+            // The statement binds the due as shown (late charge, then floor); a claim already bound keeps its figure.
+            BigDecimal shown = due(claim, ratesFor(rates, grades, LocalDate.parse(claim.date())), floor, late);
+            if (shown != null) {
                 kept = true;
-                // The statement binds the rate figure; its due-total shows the due (late charge, then floor).
-                total += due(claim, figure, floor, late).movePointRight(2).longValueExact();
+                total += shown.movePointRight(2).longValueExact();
             }
-            bound.put(claim.id(), figure);
+            bound.put(claim.id(), shown);
         }
         // As on screen: n/a when the grade in force today has no rate today, unless a counting claim has a figure.
         BigDecimal dueTotal = !kept && rateOn(ratesFor(rates, grades, today), today) == null
@@ -493,7 +493,9 @@ public final class StatementController {
     }
 
     /**
-     * A claim's due now: a settled claim's frozen figure; else the greater of the sheet's floor in force
+     * A claim's due now: a settled claim's frozen figure; a bound claim's bound figure (its due as shown
+     * when the statement was taken, late charge and floor included: it no longer follows the sheet's
+     * today); else the greater of the sheet's floor in force
      * on its date and its figure (see {@link #figure}) with its late charge on top. A correction has no
      * floor and no charge. Null: n/a.
      */
@@ -503,7 +505,7 @@ public final class StatementController {
 
     /** A claim's due on the figure given (see {@link #due(ClaimController.Claim, List, SettingsController.Dated, Late)}). */
     static BigDecimal due(ClaimController.Claim claim, BigDecimal figure, SettingsController.Dated floor, Late late) {
-        if (figure == null || claim.settledDue() != null) {
+        if (figure == null || claim.settledDue() != null || claim.stated()) {
             return figure;
         }
         BigDecimal due = figure.add(lateCharge(claim, figure, late));
