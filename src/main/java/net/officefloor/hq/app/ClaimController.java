@@ -134,7 +134,7 @@ public final class ClaimController {
             LocalDate date = date(body, SettingsController.entryDay(c, sheet));
             String personName = requirePerson(c, sheet, personId);
             PersonController.requireNotRetiredOn(c, sheet, personId, date);
-            int terms = termsFor(c, sheet, personId, date);
+            int terms = termsFor(c, sheet, personId);
             LocalDate dueBy = HolidayController.businessDaysAfter(c, sheet, date, terms);
             PeriodController.requireOpenOn(c, sheet, dueBy);
             String corrects = requireCorrects(c, sheet, personId, amount, body);
@@ -182,7 +182,7 @@ public final class ClaimController {
         ClaimBody body = new ClaimBody(amount.toPlainString(), date.toString(), "", "", "", "");
         String personName = requirePerson(c, sheet, personId);
         PersonController.requireNotRetiredOn(c, sheet, personId, date);
-        int terms = termsFor(c, sheet, personId, date);
+        int terms = termsFor(c, sheet, personId);
         LocalDate dueBy = HolidayController.businessDaysAfter(c, sheet, date, terms);
         PeriodController.requireOpenOn(c, sheet, dueBy);
         requireCorrects(c, sheet, personId, amount, body);
@@ -266,7 +266,7 @@ public final class ClaimController {
                     }
                     String personName = requirePerson(c, sheet, personId);
                     PersonController.requireNotRetiredOn(c, sheet, personId, date);
-                    int terms = termsFor(c, sheet, personId, date);
+                    int terms = termsFor(c, sheet, personId);
                     LocalDate dueBy = HolidayController.businessDaysAfter(c, sheet, date, terms);
                     PeriodController.requireOpenOn(c, sheet, dueBy);
                     boolean lateEntry = PeriodController.softClosedOn(c, sheet, dueBy);
@@ -405,7 +405,7 @@ public final class ClaimController {
                                 LocalDate.parse(draft.dueBy()), 0, ref, draftId));
                         continue;
                     }
-                    int terms = termsFor(c, sheet, personId, date);
+                    int terms = termsFor(c, sheet, personId);
                     LocalDate dueBy = HolidayController.businessDaysAfter(c, sheet, date, terms);
                     PeriodController.requireOpenOn(c, sheet, dueBy);
                     requireCorrects(c, sheet, personId, amount, claim);
@@ -524,23 +524,25 @@ public final class ClaimController {
         return null;
     }
     /**
-     * A new claim's terms, in business days: the first of the person's own terms in force on its date
-     * (their latest dated terms on or before it, else their undated ones), the terms of their
-     * grade in force on its date, the sheet's terms (each as in force on that date). Its due-by is the
-     * terms-th business day after its date (see {@link HolidayController#businessDaysAfter}); the terms
-     * are kept with the claim, so the due-by is worked out again when a holiday is added.
+     * A new claim's terms, in business days, as in force on the day it is created (the sheet's today):
+     * the first of the person's own terms in force that day (their latest dated terms on or before it,
+     * else their undated ones), the terms of the grade they have that day, the sheet's terms (each as
+     * in force that day). Its due-by is the terms-th business day after its date (see
+     * {@link HolidayController#businessDaysAfter}); the terms are kept with the claim, so the due-by is
+     * worked out again when a holiday is added.
      */
-    private static int termsFor(Connection c, String sheet, long personId, LocalDate date) throws SQLException {
-        Integer own = PersonController.termsOn(c, sheet, personId, date);
+    private static int termsFor(Connection c, String sheet, long personId) throws SQLException {
+        LocalDate created = SheetController.today(c, sheet);
+        Integer own = PersonController.termsOn(c, sheet, personId, created);
         if (own != null) {
             return own;
         }
         List<PersonController.GradeFrom> grades = PersonController.grades(c, sheet, personId);
-        String grade = PersonController.gradeOn(grades, date);
+        String grade = PersonController.gradeOn(grades, created);
         if (grade == null && !grades.isEmpty()) {
-            grade = grades.get(0).grade(); // dated before the person's first grade: that grade
+            grade = grades.get(0).grade(); // created before the person's first grade: that grade
         }
-        return SettingsController.termsFor(c, sheet, grade, date);
+        return SettingsController.termsFor(c, sheet, grade, created);
     }
 
     /** The id of the person on the sheet with that name or alias (trimmed, ignoring case), or null. */
@@ -1142,7 +1144,7 @@ public final class ClaimController {
      * POST /api/sheets/{id}/claims/{claimId}/split — splits an amount (more than 0.00 and less than
      * the claim's amount) off an OPEN claim. The claim keeps the rest and loses any figure a statement
      * bound it to; a new OPEN claim of the split-off amount, with the same date and note, the next
-     * number, opened by the user, its due-by fixed now from the terms in force on its date, and the
+     * number, opened by the user, its due-by fixed now from the terms in force today, and the
      * original's number as its split-from, and the original's late entry, is listed first under the person. Refused, writing
      * nothing: a role that may not open a claim (403); a claim that is not OPEN, or is deferred (409);
      * a claim whose due-by is in a closed period (423); an amount out of range (400). Answers the new claim,
@@ -1186,7 +1188,7 @@ public final class ClaimController {
                         throw new ConflictResponse("only an open claim can be split");
                     }
                 }
-                int newTerms = termsFor(c, sheet, before.personId(), date);
+                int newTerms = termsFor(c, sheet, before.personId());
                 LocalDate newDueBy = HolidayController.businessDaysAfter(c, sheet, date, newTerms);
                 String number = nextNumber(c, sheet, newDueBy);
                 long newId;
