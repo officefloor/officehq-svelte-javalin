@@ -13,11 +13,11 @@
   const sheet = session.sheet;
   parentSheet.id = null; // until this sheet's settings are read
 
-  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, floorDated: [], latePctDated: [], proofThreshold: null, noteThreshold: null, permissions: {}, graceDays: null, entryDate: null, gradeGrace: {}, gradeProofThreshold: {}, pot: null, parent: null, fiscalStartMonth: 1, alertThreshold: null, rounding: null, roundingDated: [] });
+  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, floorDated: [], latePctDated: [], proofThreshold: null, noteThreshold: null, reviewThreshold: null, permissions: {}, graceDays: null, entryDate: null, gradeGrace: {}, gradeProofThreshold: {}, pot: null, parent: null, fiscalStartMonth: 1, alertThreshold: null, rounding: null, roundingDated: [] });
 
   /** The settings that are dated, by the key of their fields; each is saved from its from-date. */
-  type DatedKey = 'clerk-limit' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'grace-A' | 'grace-B' | 'grace-C' | 'late-pct' | 'cap' | 'proof-threshold' | 'proof-threshold-A' | 'proof-threshold-B' | 'proof-threshold-C' | 'note-threshold' | 'rounding';
-  const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'note-threshold': '', rounding: '' };
+  type DatedKey = 'clerk-limit' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'grace-A' | 'grace-B' | 'grace-C' | 'late-pct' | 'cap' | 'proof-threshold' | 'proof-threshold-A' | 'proof-threshold-B' | 'proof-threshold-C' | 'note-threshold' | 'review-threshold' | 'rounding';
+  const NO_FROM: Record<DatedKey, string> = { 'clerk-limit': '', floor: '', terms: '', 'terms-A': '', 'terms-B': '', 'terms-C': '', 'grace-A': '', 'grace-B': '', 'grace-C': '', 'late-pct': '', cap: '', 'proof-threshold': '', 'proof-threshold-A': '', 'proof-threshold-B': '', 'proof-threshold-C': '', 'note-threshold': '', 'review-threshold': '', rounding: '' };
   // The from-date typed for each dated setting ('' for the sheet's today).
   let fromValue = $state<Record<DatedKey, string>>({ ...NO_FROM });
 
@@ -47,6 +47,8 @@
   let gradeProofTyped = $state<Record<Grade, boolean>>({ A: false, B: false, C: false });
   let noteThresholdValue = $state('');
   let noteThresholdTyped = $state(false);
+  let reviewThresholdValue = $state('');
+  let reviewThresholdTyped = $state(false);
   const NO_PERMS: Record<PermAction, string> = { open: '', settle: '', void: '', reassign: '', close: '', reopen: '' };
   let permValue = $state<Record<PermAction, string>>({ ...NO_PERMS });
   let permTyped = $state<Record<PermAction, boolean>>({ open: false, settle: false, void: false, reassign: false, close: false, reopen: false });
@@ -105,6 +107,8 @@
     proofThresholdTyped = false;
     noteThresholdValue = s.noteThreshold ?? '';
     noteThresholdTyped = false;
+    reviewThresholdValue = s.reviewThreshold ?? '';
+    reviewThresholdTyped = false;
     for (const a of PERM_ACTIONS) {
       permValue[a] = s.permissions[a] ?? '';
       permTyped[a] = false;
@@ -200,6 +204,10 @@
       change.noteThreshold = noteThresholdValue.trim();
       change.noteThresholdFrom = fromOf('note-threshold');
     }
+    if (reviewThresholdTyped) {
+      change.reviewThreshold = reviewThresholdValue.trim();
+      change.reviewThresholdFrom = fromOf('review-threshold');
+    }
     if (graceDaysTyped) change.graceDays = graceDaysValue.trim();
     if (entryDateTyped) change.entryDate = entryDateValue.trim();
     if (potTyped) change.pot = potValue.trim();
@@ -221,7 +229,7 @@
         return;
       }
     }
-    const typedFroms = [change.clerkLimitFrom, change.floorFrom, change.termsFrom, change.latePctFrom, change.capFrom, change.proofThresholdFrom, change.noteThresholdFrom, change.roundingFrom,
+    const typedFroms = [change.clerkLimitFrom, change.floorFrom, change.termsFrom, change.latePctFrom, change.capFrom, change.proofThresholdFrom, change.noteThresholdFrom, change.reviewThresholdFrom, change.roundingFrom,
       ...Object.values(change.gradeTermsFrom ?? {}), ...Object.values(change.gradeGraceFrom ?? {}),
       ...Object.values(change.gradeProofThresholdFrom ?? {})];
     if (typedFroms.some((from) => from !== undefined && !(DATE.test(from) && !Number.isNaN(Date.parse(from))))) {
@@ -245,6 +253,10 @@
     }
     if (change.noteThreshold && !LIMIT.test(change.noteThreshold)) {
       settingsError = 'Type the note threshold as an amount of 0.00 or more, with up to two decimals, or leave it blank for none.';
+      return;
+    }
+    if (change.reviewThreshold && !LIMIT.test(change.reviewThreshold)) {
+      settingsError = 'Type the review threshold as an amount of 0.00 or more, with up to two decimals, or leave it blank for none.';
       return;
     }
     if (change.clerkLimit && !LIMIT.test(change.clerkLimit)) {
@@ -460,6 +472,15 @@
     <label>
       Note threshold from (blank: the sheet's today)
       <input data-testid="setting-note-threshold-from" inputmode="numeric" placeholder="YYYY-MM-DD" bind:value={fromValue['note-threshold']} oninput={() => (noteThresholdTyped = true)} />
+    </label>
+    <p>Review threshold in force: <span data-testid="setting-review-threshold-current">{settings.reviewThreshold ?? ''}</span></p>
+    <label>
+      Review threshold: a claim whose due is above the one in force on its date goes to review when opened, for a steward to open (blank: none)
+      <input data-testid="setting-review-threshold" inputmode="decimal" bind:value={reviewThresholdValue} onfocus={() => (reviewThresholdTyped = true)} oninput={() => (reviewThresholdTyped = true)} />
+    </label>
+    <label>
+      Review threshold from (blank: the sheet's today)
+      <input data-testid="setting-review-threshold-from" inputmode="numeric" placeholder="YYYY-MM-DD" bind:value={fromValue['review-threshold']} oninput={() => (reviewThresholdTyped = true)} />
     </label>
     <p>Grace days in force (blank: off): <span data-testid="setting-grace-days-current">{settings.graceDays ?? ''}</span></p>
     <label>

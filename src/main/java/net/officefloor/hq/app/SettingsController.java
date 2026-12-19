@@ -36,7 +36,9 @@ import java.util.regex.Pattern;
  * have its own, which for a claim whose person has that grade on the claim's date is the one in
  * force when it has one in force then, else the sheet's) and the note
  * threshold (a claim whose due is above the one in force on its date cannot be opened while its note
- * is empty, two decimals; none when blank) and the
+ * is empty, two decimals; none when blank) and the review threshold (dated, like the floor: a claim
+ * whose due is above the one in force on its date goes to REVIEW when opened instead of OPEN, for a
+ * steward to review; two decimals; none when blank) and the
  * permission matrix (for each of open, settle, void, reassign, close and reopen, the roles that may
  * take it, a comma separated list; blank keeps the standing rule, see {@link #STANDING}; not dated)
  * and the grace days (a whole number of days; when the sheet's today is changed, every open period
@@ -108,7 +110,7 @@ public final class SettingsController {
             List<DatedValue> floorDated, List<DatedValue> latePctDated, String proofThreshold,
             Map<String, String> permissions, Integer graceDays, String noteThreshold, String entryDate,
             Map<String, Integer> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent,
-            int fiscalStartMonth, String alertThreshold, String rounding, List<DatedValue> roundingDated) {
+            int fiscalStartMonth, String alertThreshold, String rounding, List<DatedValue> roundingDated, String reviewThreshold) {
     }
 
     /** The request body of a role set. */
@@ -129,7 +131,8 @@ public final class SettingsController {
             String graceDays, String noteThreshold, String noteThresholdFrom, String entryDate,
             Map<String, String> gradeGrace, Map<String, String> gradeGraceFrom,
             Map<String, String> gradeProofThreshold, Map<String, String> gradeProofThresholdFrom, String pot,
-            String parent, String fiscalStartMonth, String alertThreshold, String rounding, String roundingFrom) {
+            String parent, String fiscalStartMonth, String alertThreshold, String rounding, String roundingFrom,
+            String reviewThreshold, String reviewThresholdFrom) {
     }
 
     /** GET /api/sheets/{id}/settings — the sheet's roles and clerk limit. */
@@ -183,7 +186,7 @@ public final class SettingsController {
         String sheet = SheetController.sheetId(ctx);
         SettingsBody body = ctx.bodyAsClass(SettingsBody.class);
         if (body == null) {
-            body = new SettingsBody(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+            body = new SettingsBody(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
         }
         // The dated settings to record, in the order they are audited: key, value as stored, typed from-date.
         List<String[]> dated = new ArrayList<>();
@@ -244,6 +247,11 @@ public final class SettingsController {
             BigDecimal threshold = amount(body.noteThreshold(), null, "note threshold");
             datedAfter.add(new String[] {"note-threshold", threshold == null ? "" : threshold.toPlainString(),
                     body.noteThresholdFrom()});
+        }
+        if (body.reviewThreshold() != null) {
+            BigDecimal threshold = amount(body.reviewThreshold(), null, "review threshold");
+            datedAfter.add(new String[] {"review-threshold", threshold == null ? "" : threshold.toPlainString(),
+                    body.reviewThresholdFrom()});
         }
         if (body.gradeGrace() != null) {
             for (Map.Entry<String, String> e : new TreeMap<>(body.gradeGrace()).entrySet()) {
@@ -933,6 +941,15 @@ public final class SettingsController {
         return v == null ? null : new BigDecimal(v).setScale(2);
     }
 
+    /**
+     * The sheet's review threshold in force on a date: a claim of that date whose due is above it goes
+     * to REVIEW when opened instead of OPEN; null when there is none.
+     */
+    static BigDecimal reviewThreshold(Connection c, String sheet, LocalDate date) throws SQLException {
+        String v = valueOn(c, sheet, "review-threshold", date);
+        return v == null ? null : new BigDecimal(v).setScale(2);
+    }
+
     /** A due-total in cents held to the cap (none when null). */
     static long capped(long dueCents, BigDecimal cap) {
         return cap == null ? dueCents : Math.min(dueCents, cap.movePointRight(2).longValueExact());
@@ -959,6 +976,7 @@ public final class SettingsController {
         BigDecimal cap = cap(c, sheet);
         BigDecimal proofThreshold = proofThreshold(c, sheet, today);
         BigDecimal noteThreshold = noteThreshold(c, sheet, today);
+        BigDecimal reviewThreshold = reviewThreshold(c, sheet, today);
         LocalDate policyDate = policyDate(c, sheet);
         LocalDate numberingFrom = periodNumberingFrom(c, sheet);
         LocalDate entryDate = entryDate(c, sheet);
@@ -989,6 +1007,7 @@ public final class SettingsController {
                 entryDate == null ? null : entryDate.toString(), gradeGrace(c, sheet, today),
                 gradeProofThreshold(c, sheet, today), pot == null ? null : pot.toPlainString(), parent(c, sheet),
                 fiscalStartMonth(c, sheet), alert == null ? null : alert.toPlainString(),
-                mode == null || mode.getValue().isEmpty() ? null : mode.getValue(), modesDated);
+                mode == null || mode.getValue().isEmpty() ? null : mode.getValue(), modesDated,
+                reviewThreshold == null ? null : reviewThreshold.toPlainString());
     }
 }

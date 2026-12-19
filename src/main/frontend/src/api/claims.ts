@@ -76,11 +76,14 @@ export interface Claim {
 
 /** DRAFT when added; DRAFT -> OPEN -> SETTLED, DRAFT -> DELETED (back to DRAFT on the sheet-today it
  *  was deleted; a DELETED claim counts nowhere), and DRAFT, OPEN or PENDING -> VOID. A clerk's settle
- *  above the clerk limit makes it PENDING instead; a steward approves it (SETTLED) or rejects it (OPEN). */
-export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED';
+ *  above the clerk limit makes it PENDING instead; a steward approves it (SETTLED) or rejects it (OPEN).
+ *  Opening a claim whose due is above the review threshold in force on its date makes it REVIEW
+ *  instead (no number yet, counting in no total); a steward's review makes it OPEN, numbered then. A
+ *  REVIEW claim can also be voided. */
+export type ClaimStatus = 'DRAFT' | 'OPEN' | 'PENDING' | 'SETTLED' | 'VOID' | 'DELETED' | 'REVIEW';
 
 /** The statuses claims are counted by (PENDING is listed though no claim reaches it yet; a DELETED claim counts nowhere). */
-export const STATUSES: readonly ClaimStatus[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID'];
+export const STATUSES: readonly ClaimStatus[] = ['DRAFT', 'OPEN', 'PENDING', 'SETTLED', 'VOID', 'REVIEW'];
 
 /** How many of the given claims have each status, in STATUSES order. */
 export function statusCounts(claims: Claim[]): { status: ClaimStatus; count: number }[] {
@@ -88,7 +91,7 @@ export function statusCounts(claims: Claim[]): { status: ClaimStatus; count: num
 }
 
 /** A status change a claim's buttons ask for. */
-export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'delete' | 'restore';
+export type ClaimAction = 'open' | 'settle' | 'void' | 'approve' | 'reject' | 'delete' | 'restore' | 'review';
 
 /** Whether a claim is open: OPEN, or PENDING a steward's approval. */
 export function isOpen(c: Claim): boolean {

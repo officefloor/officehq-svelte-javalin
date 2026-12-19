@@ -62,6 +62,9 @@ export interface Settings {
   /** Two decimals, or null for none: the note threshold in force on the sheet's today (a claim
    *  whose due is above the one in force on its date cannot be opened with an empty note). */
   noteThreshold: string | null;
+  /** Two decimals, or null for none: the review threshold in force on the sheet's today (a claim
+   *  whose due is above the one in force on its date goes to REVIEW when opened instead of OPEN). */
+  reviewThreshold: string | null;
   /** The roles that may take each action, comma separated, by action; an action left out keeps
    *  the standing rule (see STANDING). Not dated. */
   permissions: Partial<Record<PermAction, string>>;
@@ -141,6 +144,9 @@ export interface SettingsChange {
   /** Blank: no note threshold. */
   noteThreshold?: string;
   noteThresholdFrom?: string;
+  /** Blank: no review threshold. */
+  reviewThreshold?: string;
+  reviewThresholdFrom?: string;
   /** The roles that may take an action, comma separated; blank: the standing rule. Not dated. */
   permissions?: Partial<Record<PermAction, string>>;
   /** A whole number of days; blank: off. Not dated. */

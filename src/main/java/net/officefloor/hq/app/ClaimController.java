@@ -696,7 +696,8 @@ public final class ClaimController {
     private static final Map<String, Transition> TRANSITIONS = Map.of(
             "open", new Transition(List.of("DRAFT"), "OPEN", "CLAIM_OPENED"),
             "settle", new Transition(List.of("OPEN"), "SETTLED", "CLAIM_SETTLED"),
-            "void", new Transition(List.of("DRAFT", "OPEN", "PENDING", "SETTLED"), "VOID", "CLAIM_VOIDED"),
+            "void", new Transition(List.of("DRAFT", "OPEN", "PENDING", "SETTLED", "REVIEW"), "VOID", "CLAIM_VOIDED"),
+            "review", new Transition(List.of("REVIEW"), "OPEN", "CLAIM_REVIEWED"),
             "approve", new Transition(List.of("PENDING"), "SETTLED", "CLAIM_APPROVED"),
             "reject", new Transition(List.of("PENDING"), "OPEN", "CLAIM_REJECTED"),
             "delete", new Transition(List.of("DRAFT"), "DELETED", "CLAIM_DELETED"),
@@ -776,6 +777,10 @@ public final class ClaimController {
                 && !SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
             throw new ForbiddenResponse("only a steward can approve or reject a pending claim");
         }
+        boolean reviewing = t.event().equals("CLAIM_REVIEWED");
+        if (reviewing && !SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+            throw new ForbiddenResponse("only a steward can review a claim");
+        }
         switch (t.event()) {
             case "CLAIM_OPENED" -> SettingsController.requireAllowed(c, sheet, user, "open");
             case "CLAIM_SETTLED" -> SettingsController.requireAllowed(c, sheet, user, "settle");
@@ -820,7 +825,7 @@ public final class ClaimController {
                 throw new ConflictResponse("a deleted claim can be restored only on the day it was deleted");
             }
         }
-        if (opening && t.from().contains(was.status())) {
+        if ((opening || reviewing) && t.from().contains(was.status())) {
             // A period may cap the person's OPEN and PENDING claims due by a day in it.
             PeriodController.requireUnderCap(c, sheet, was.personId(), claimId, LocalDate.parse(was.dueBy()));
         }
@@ -867,6 +872,12 @@ public final class ClaimController {
             throw new HttpResponseException(422, "this claim's due is above the proof threshold: add a proof before settling it");
         }
         String event = t.event();
+        // A claim whose due is above the review threshold in force on its date waits for a steward's review.
+        boolean toReview = opening && needsReview(c, sheet, claimId);
+        if (toReview) {
+            setStatus(c, sheet, claimId, "REVIEW");
+            event = "CLAIM_REVIEW";
+        }
         if (settling && !approving) {
             // Settled one at a time unless a bulk settle numbers it (see #bulkSettle).
             setSettleBatch(c, sheet, claimId, null);
@@ -878,7 +889,7 @@ public final class ClaimController {
         }
         Claim before = requireClaim(c, sheet, claimId);
         String number = before.number();
-        if (opening) {
+        if ((opening && !toReview) || reviewing) {
             number = nextNumber(c, sheet, LocalDate.parse(before.dueBy()));
             setNumber(c, sheet, claimId, number);
         }
@@ -909,6 +920,12 @@ public final class ClaimController {
         Claim claim = requireClaim(c, sheet, claimId);
         String personName = requirePerson(c, sheet, claim.personId());
         List<String> lines = new ArrayList<>();
+        if (reviewing) {
+            // Reviewed, then opened with its number.
+            lines.add(auditLine(event, sheet, user, personName,
+                    new BigDecimal(claim.amount()), LocalDate.parse(claim.date()), null, ""));
+            event = "CLAIM_OPENED";
+        }
         lines.add(auditLine(event, sheet, user, personName,
                 new BigDecimal(claim.amount()), LocalDate.parse(claim.date()), number, extra));
         if (event.equals("CLAIM_SETTLED") || event.equals("CLAIM_APPROVED")) {
@@ -1776,6 +1793,21 @@ public final class ClaimController {
             return false;
         }
         BigDecimal due = dueNow(c, sheet, claimId, asStatus);
+        return due != null && due.compareTo(threshold) > 0;
+    }
+
+    /**
+     * Whether opening the claim sends it to REVIEW: its due, as it would be fixed now, is above the
+     * sheet's review threshold in force on its date. With no threshold, or a claim whose due is n/a, it
+     * opens as OPEN.
+     */
+    private static boolean needsReview(Connection c, String sheet, long claimId) throws SQLException {
+        Claim claim = requireClaim(c, sheet, claimId);
+        BigDecimal threshold = SettingsController.reviewThreshold(c, sheet, LocalDate.parse(claim.date()));
+        if (threshold == null) {
+            return false;
+        }
+        BigDecimal due = dueNow(c, sheet, claimId, "OPEN");
         return due != null && due.compareTo(threshold) > 0;
     }
 

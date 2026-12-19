@@ -82,7 +82,7 @@
 
   const DONE: Record<ClaimAction, string> = {
     open: 'opened', settle: 'settled', void: 'voided', approve: 'approved', reject: 'rejected',
-    delete: 'deleted', restore: 'restored',
+    delete: 'deleted', restore: 'restored', review: 'reviewed',
   };
 
   /** The reason chosen from the sheet's list for voiding each claim, by claim id. */
@@ -143,6 +143,8 @@
             : c.editedBy === session.user && action === 'approve'
             ? `You last edited this claim, so another steward must approve it.`
             : `Only a steward can ${action} a pending claim.`)
+          : e instanceof HttpError && e.status === 403 && action === 'review'
+            ? 'Only a steward can review a claim.'
           : e instanceof HttpError && e.status === 403 && action === 'void' && c.status === 'SETTLED'
             ? 'Only a steward can void a settled claim.'
           : e instanceof HttpError && e.status === 403 && action === 'settle' && c.openedBy === session.user
@@ -732,6 +734,7 @@
         <button type="button" data-testid="claim-delete" onclick={() => act(c, 'delete')}>Delete</button>
         <button type="button" data-testid="claim-restore" onclick={() => act(c, 'restore')}>Restore</button>
         <button type="button" data-testid="claim-approve" onclick={() => act(c, 'approve')}>Approve</button>
+        <button type="button" data-testid="claim-review" onclick={() => act(c, 'review')}>Review</button>
         <input data-testid="claim-reject-reason" aria-label="Reason to reject" placeholder="Reason to reject"
           bind:value={() => rejectReasons[c.id] ?? '', (v) => { rejectReasons[c.id] = v; if (actionError?.id === c.id) actionError = null; }} />
         <button type="button" data-testid="claim-reject" onclick={() => act(c, 'reject')}>Reject</button>
