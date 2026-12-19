@@ -60,6 +60,20 @@ export interface Pool {
    *  remainder on the lead; none can be added, and it is a member of no pool), or null for a pool
    *  of the sheet's own. */
   crewId: number | null;
+  /** Each member's cut history, by history key (see historyKey) and then period name: for every
+   *  period whose to-date is on or before the sheet's today, in from-date order, the member's cut
+   *  as it stood at the end of that period; null when there was none. */
+  history?: Record<string, Record<string, string | null>> | null;
+}
+
+/** A member's key in its pool's cut history: the person's id, or pool:<id> for a pool. */
+export function historyKey(m: PoolMember): string {
+  return m.poolId !== null ? `pool:${m.poolId}` : String(m.personId);
+}
+
+/** A member's cut at the end of each past period, in from-date order: [period name, cut or ''] pairs. */
+export function cutHistory(pool: Pool, m: PoolMember): [string, string][] {
+  return Object.entries(pool.history?.[historyKey(m)] ?? {}).map(([name, cut]) => [name, cut ?? '']);
 }
 
 /** A member's key, unique within its pool: the person's id, or pool-<name> for a pool. */

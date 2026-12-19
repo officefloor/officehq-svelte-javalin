@@ -107,7 +107,65 @@ public final class PoolController {
      * member of none, else its cut in the pool above; null for none).
      */
     public record Pool(long id, String name, List<Member> members, String totalShare, boolean balanced, String pot,
-            Long parentId, String ownPot, Long crewId) {
+            Long parentId, String ownPot, Long crewId, Map<String, Map<String, String>> history) {
+
+        Pool withHistory(Map<String, Map<String, String>> history) {
+            return new Pool(id, name, members, totalShare, balanced, pot, parentId, ownPot, crewId, history);
+        }
+    }
+
+    /** A member's key within its pool: "pool:<id>" for a pool, else the person's id. */
+    private static String key(Member m) {
+        return m.poolId() != null ? "pool:" + m.poolId() : String.valueOf(m.personId());
+    }
+
+    /**
+     * The pools, each with its members' cut history: for every period whose to-date is on or before
+     * the sheet's today (by from-date), each member's cut as it stood at the end of that period (the
+     * sheet as it stood then, that day its today; see {@link History#asOf}), by member key and then
+     * period name; null when there was none.
+     */
+    static List<Pool> withHistory(Connection c, String sheet, List<Pool> pools) throws SQLException {
+        LocalDate today = SheetController.today(c, sheet);
+        Map<String, LocalDate> periods = new LinkedHashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT name, to_date FROM period WHERE sheet_id = ? AND to_date <= ? ORDER BY from_date")) {
+            ps.setString(1, sheet);
+            ps.setDate(2, Date.valueOf(today));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    periods.put(rs.getString(1), rs.getDate(2).toLocalDate());
+                }
+            }
+        }
+        // Per period: the cuts then, by pool id and member key.
+        Map<String, Map<Long, Map<String, String>>> then = new LinkedHashMap<>();
+        for (Map.Entry<String, LocalDate> period : periods.entrySet()) {
+            Map<Long, Map<String, String>> cuts = new LinkedHashMap<>();
+            try (History.AsOf view = History.asOf(sheet, period.getValue())) {
+                for (Pool p : pools(view.connection(), sheet)) {
+                    Map<String, String> byMember = new LinkedHashMap<>();
+                    for (Member m : p.members()) {
+                        byMember.put(key(m), m.cut());
+                    }
+                    cuts.put(p.id(), byMember);
+                }
+            }
+            then.put(period.getKey(), cuts);
+        }
+        List<Pool> out = new ArrayList<>();
+        for (Pool p : pools) {
+            Map<String, Map<String, String>> history = new LinkedHashMap<>();
+            for (Member m : p.members()) {
+                Map<String, String> line = new LinkedHashMap<>();
+                for (Map.Entry<String, Map<Long, Map<String, String>>> e : then.entrySet()) {
+                    line.put(e.getKey(), e.getValue().getOrDefault(p.id(), Map.of()).get(key(m)));
+                }
+                history.put(key(m), line);
+            }
+            out.add(p.withHistory(history));
+        }
+        return out;
     }
 
     /** GET /api/sheets/{id}/pools — the sheet's pools, in the order they were added. */
@@ -115,7 +173,7 @@ public final class PoolController {
         SheetController.user(ctx);
         String sheet = SheetController.sheetId(ctx);
         try (Connection c = SheetController.reading(ctx, sheet)) {
-            ctx.json(pools(c, sheet));
+            ctx.json(withHistory(c, sheet, pools(c, sheet)));
         }
     }
 
@@ -159,7 +217,7 @@ public final class PoolController {
             } finally {
                 c.setAutoCommit(true);
             }
-            ctx.json(pools(c, sheet));
+            ctx.json(withHistory(c, sheet, pools(c, sheet)));
         }
     }
 
@@ -266,7 +324,7 @@ public final class PoolController {
             } finally {
                 c.setAutoCommit(true);
             }
-            ctx.json(pools(c, sheet));
+            ctx.json(withHistory(c, sheet, pools(c, sheet)));
         }
     }
 
@@ -383,7 +441,7 @@ public final class PoolController {
             }
             out.add(new Pool(id, e.getValue(), list, total.toPlainString(), balanced,
                     pot == null ? null : pot.toPlainString(), parents.get(id), own == null ? null : own.toPlainString(),
-                    crewIds.get(id)));
+                    crewIds.get(id), null));
         }
         return out;
     }

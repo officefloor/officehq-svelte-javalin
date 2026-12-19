@@ -2,7 +2,7 @@
   import { fig } from '../state/locale.svelte';
   import { session } from '../state/session.svelte';
   import { HttpError } from '../api/http';
-  import { SHARE, addPool, addPoolMember, allCuts, getPools, memberKey, totalHundredths, type Pool, type PoolMember } from '../api/pools';
+  import { SHARE, addPool, addPoolMember, allCuts, cutHistory, getPools, memberKey, totalHundredths, type Pool, type PoolMember } from '../api/pools';
   import { holdCovers, type Person } from '../api/people';
   import type { Crew } from '../api/crews';
   import { downloadCsv } from '../lib/csv';
@@ -171,6 +171,9 @@
               <span data-testid="pool-member-name">{m.poolId !== null ? `pool:${m.name}` : memberName(m)}</span>
               <span data-testid="pool-share">{fig(m.share)}</span>
               <span>cut <span data-testid="pool-cut">{fig(cut?.get(memberKey(m)) ?? '')}</span></span>
+              {#each cutHistory(pool, m) as [period, past] (period)}
+                <span>{period} <span data-testid={`pool-cut-${period}`}>{fig(past)}</span></span>
+              {/each}
               {#if m.from || m.to}<span>({m.from ?? '…'} – {m.to ?? '…'})</span>{/if}
               {#if retired(m)}<span>(retired)</span>{/if}
             </li>
