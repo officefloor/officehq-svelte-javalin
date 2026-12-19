@@ -54,6 +54,13 @@ export interface Settings {
   gradeTerms: Partial<Record<Grade, number>>;
   /** Two decimals, or null for none: the most a person's due-total can be. */
   cap: string | null;
+  /** Every cap recorded, by from-date (a blank value: no cap); a person's cap is the one in force on
+   *  the date of their latest claim that counts. */
+  capDated: DatedValue[];
+  /** Each policy version's from-date, in the order made (null: it counts always). The policy settings
+   *  (rounding, floor, cap, terms, late percent, clerk limit) are versioned together: every save of
+   *  one is a new version. */
+  policyVersions: (string | null)[];
   /** Every floor recorded, by from-date (a claim takes the one in force on its date). */
   floorDated: DatedValue[];
   /** Every late percent recorded, by from-date (each 30-day boundary past a due-by takes the one in force on it). */

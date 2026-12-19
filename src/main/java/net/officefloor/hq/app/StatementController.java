@@ -178,11 +178,14 @@ public final class StatementController {
         boolean kept = false;
         int count = 0;
         Map<Long, BigDecimal> bound = new HashMap<>();
+        LocalDate latest = null; // the date of the person's latest claim that counts: its cap is the person's
         for (ClaimController.Claim claim : ClaimController.claimsByPerson(c, sheet).getOrDefault(personId, List.of())) {
             if (!PersonController.countsLive(claim, holds, retired)) {
                 continue;
             }
             count++;
+            LocalDate on = LocalDate.parse(claim.date());
+            latest = latest == null || on.isAfter(latest) ? on : latest;
             // The statement binds the due as shown (floor, then late charge); a claim already bound keeps its figure.
             BigDecimal shown = due(claim, ratesFor(rates, grades, LocalDate.parse(claim.date())), floor, late);
             if (shown != null) {
@@ -203,7 +206,8 @@ public final class StatementController {
         // As on screen: n/a when the grade in force today has no rate today, unless a counting claim has a figure.
         BigDecimal dueTotal = !kept && rateOn(ratesFor(rates, grades, today), today) == null
                 ? null
-                : BigDecimal.valueOf(SettingsController.capped(total, SettingsController.cap(c, sheet),
+                : BigDecimal.valueOf(SettingsController.capped(total,
+                        SettingsController.cap(c, sheet, latest == null ? today : latest),
                         PoolController.cutTotalsCents(c, sheet).getOrDefault(personId, 0L)), 2);
         return new Taken(bound, count, dueTotal);
     }

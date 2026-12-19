@@ -7,7 +7,7 @@
   import { session, viewDay } from '../state/session.svelte';
   import { HttpError } from '../api/http';
   import { addAlias, bulkGrade, bulkHold, bulkRetire, gradeOn, nameWithGrade, isActive, addPatron, addPerson, importPeople, cancelStatement, flagPerson, setPersonApprover, flagShown, holdCovers, holdPerson, liveClaims, claimedClaims, listPeople, mergePerson, undoMerge, movePerson, personTags, transferPerson, undoTransfer, patronShares, shareOf, quickAdd, retirePerson, unretirePerson, takeStatement, timeline, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
-  import { AMOUNT, reviewLate, pendingLate, bulkOpen, bulkReassign, bulkRedate, bulkSettle, bulkVoid, cents, listTags, pasteClaims, claimedCents, money, statusCounts, reviewsAssignedTo, tagList, type BulkOpened, type BulkReassigned, type BulkRedated, type BulkSettled, type BulkVoided, type Claim } from '../api/claims';
+  import { AMOUNT, counts, reviewLate, pendingLate, bulkOpen, bulkReassign, bulkRedate, bulkSettle, bulkVoid, cents, listTags, pasteClaims, claimedCents, money, statusCounts, reviewsAssignedTo, tagList, type BulkOpened, type BulkReassigned, type BulkRedated, type BulkSettled, type BulkVoided, type Claim } from '../api/claims';
   import { selection } from '../state/selection.svelte';
   import { voidReasons } from '../state/voidReasons.svelte';
   import { agedCents, claimDueCents, DATE, dueText, listRates, overdueCents, personDueCents, scoreOf, scoreSettledCents, settledOpenCents, sharePartsCents, type Rates as GradeRates } from '../api/rates';
@@ -31,7 +31,7 @@
   import Dashboard from './Dashboard.svelte';
   import { floor } from '../state/floor.svelte';
   import { late } from '../state/late.svelte';
-  import { cap } from '../state/cap.svelte';
+  import { policy, capCentsOn } from '../state/policy.svelte';
   import { parentSheet } from '../state/parent.svelte';
 
   const sheet = session.sheet;
@@ -79,12 +79,21 @@
     people.map((p) => ({ id: p.id, grades: p.grades, claims: liveClaims(p, viewDay()) })),
     rates, floor.dated, lateTerms));
 
-  /** A person's due-total in cents: their figures' sum, at most the sheet's cap less their cut
+  /** A person's cap in cents: the one in force on the date of their latest claim that counts (the
+   *  sheet's today when none counts); null for none. */
+  function personCap(p: Person): number | null {
+    const dates = liveClaims(p, viewDay()).filter(counts).map((c) => c.date);
+    const latest = dates.reduce((a, b) => (b > a ? b : a), '');
+    return capCentsOn(latest === '' ? viewDay() : latest);
+  }
+
+  /** A person's due-total in cents: their figures' sum, at most their cap less their cut
    *  total (not below 0); null for n/a. */
   function personDue(p: Person): number | null {
     const sum = personDueUncapped(p);
-    if (sum === null || cap.cents === null) return sum;
-    return Math.min(sum, Math.max(0, cap.cents - (cutTotals.get(p.id) ?? 0)));
+    const capCents = personCap(p);
+    if (sum === null || capCents === null) return sum;
+    return Math.min(sum, Math.max(0, capCents - (cutTotals.get(p.id) ?? 0)));
   }
 
   /** How much the cap takes off a person's figures' sum, in cents: the sum less their due-total (held
@@ -1115,7 +1124,8 @@
       late.pct = settings.latePctDated;
       late.policyDate = settings.policyDate ?? '';
       late.rounding = settings.roundingDated;
-      cap.cents = settings.cap === null ? null : cents(settings.cap);
+      policy.caps = settings.capDated;
+      policy.versions = settings.policyVersions;
       ratesParent = settings.parent;
       parentSheet.id = settings.parent;
       reviewSla = settings.reviewSla;

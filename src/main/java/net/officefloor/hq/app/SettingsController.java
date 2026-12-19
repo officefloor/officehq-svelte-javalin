@@ -51,9 +51,12 @@ import java.util.regex.Pattern;
  * per grade, the grace per grade and the cap) are dated: each save records its value from a from-date (the sheet's today
  * by default) in sheet_setting, keeping the values already recorded. A claim's floor, late percent
  * and the terms that fix its due-by are those in force on its date; the clerk limit and the cap
- * those in force on the sheet's today. The clerk limit per grade (clerk-limit-A, -B, -C; blank for
+ * those in force on the claim's date too (a person's cap: the one on the date of their latest claim that
+ * counts). The clerk limit per grade (clerk-limit-A, -B, -C; blank for
  * none) is dated too: a claim's clerk limit is its person's grade's (the grade on the sheet's today)
- * in force on the sheet's today when one is set, else the sheet's. The policy date and the period numbering from are not dated.
+ * in force on the claim's date when one is set, else the sheet's. The policy settings (the rounding
+ * mode, the floor, the cap, the terms, the late percent and the clerk limit) are versioned together:
+ * every save of one is a new policy version (see {@link #policyVersions}). The policy date and the period numbering from are not dated.
  *
  * The parent (not dated) is the id of another sheet, one that has been loaded, whose rates a grade with
  * no rate in force on a date here falls back on, then its parent's and so on up to
@@ -142,7 +145,7 @@ public final class SettingsController {
             int fiscalStartMonth, String alertThreshold, String rounding, List<DatedValue> roundingDated, String reviewThreshold,
             Integer escalateAfter, Integer reviewSla, String proofKinds, String defaultGrade,
             Map<String, String> gradeClerkLimit, Integer scoreMid, Integer scoreHigh, String scoreLog,
-            Integer maxOpen, Integer pendingSla) {
+            Integer maxOpen, Integer pendingSla, List<String> policyVersions, List<DatedValue> capDated) {
     }
 
     /** The request body of a role set. */
@@ -689,8 +692,42 @@ public final class SettingsController {
             ps.setString(4, d[1]);
             ps.executeUpdate();
         }
+        if (POLICY_KEYS.contains(d[0])) {
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO policy_version (sheet_id, version_no, setting_key, from_date) SELECT ?, "
+                            + "COALESCE(MAX(version_no), 0) + 1, ?, ? FROM policy_version WHERE sheet_id = ?")) {
+                ps.setString(1, sheet);
+                ps.setString(2, d[0]);
+                ps.setDate(3, java.sql.Date.valueOf(typed == null ? today : typed));
+                ps.setString(4, sheet);
+                ps.executeUpdate();
+            }
+        }
         Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=" + d[0] + " value=" + d[1]
                 + (typed == null ? "" : " from=" + typed));
+    }
+
+    /** The policy settings: every save of one of them is a new policy version (see {@link #policyVersions}). */
+    static final Set<String> POLICY_KEYS = Set.of("rounding", "floor", "cap", "terms", "late-pct", "clerk-limit");
+
+    /**
+     * The sheet's policy versions in the order made (version 1 first): each one's from-date, null when it
+     * has none (it then counts always). The current version is their number; a claim's is the number
+     * whose from-date is on or before its date.
+     */
+    static List<String> policyVersions(Connection c, String sheet) throws SQLException {
+        List<String> out = new ArrayList<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT from_date FROM policy_version WHERE sheet_id = ? ORDER BY version_no")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    java.sql.Date d = rs.getDate(1);
+                    out.add(d == null ? null : d.toLocalDate().toString());
+                }
+            }
+        }
+        return out;
     }
 
     /** A dated setting's value from a date on. */
@@ -1248,13 +1285,19 @@ public final class SettingsController {
         return v == null ? null : new BigDecimal(v).setScale(2);
     }
 
+    /** The sheet's clerk limit in force on a date; null when there is none. */
+    static BigDecimal clerkLimit(Connection c, String sheet, LocalDate date) throws SQLException {
+        String v = valueOn(c, sheet, "clerk-limit", date);
+        return v == null ? null : new BigDecimal(v).setScale(2);
+    }
+
     /**
-     * The clerk limit in force on the sheet's today for a grade: the grade's own when one is in force
-     * then, else the sheet's; the sheet's when the grade is null. Null when there is none.
+     * A claim's clerk limit: the one in force on the claim's date for a grade: the grade's own when one
+     * is in force then, else the sheet's; the sheet's when the grade is null. Null when there is none.
      */
-    static BigDecimal clerkLimitFor(Connection c, String sheet, String grade) throws SQLException {
-        String own = grade == null ? null : valueOn(c, sheet, "clerk-limit-" + grade, todayOf(c, sheet));
-        return own != null ? new BigDecimal(own).setScale(2) : clerkLimit(c, sheet);
+    static BigDecimal clerkLimitFor(Connection c, String sheet, String grade, LocalDate date) throws SQLException {
+        String own = grade == null ? null : valueOn(c, sheet, "clerk-limit-" + grade, date);
+        return own != null ? new BigDecimal(own).setScale(2) : clerkLimit(c, sheet, date);
     }
 
     /** The grades' own clerk limits in force on the sheet's today, by grade; a grade without its own is left out. */
@@ -1272,8 +1315,27 @@ public final class SettingsController {
 
     /** The sheet's cap in force on the sheet's today: the most a person's due-total can be; null when there is none. */
     static BigDecimal cap(Connection c, String sheet) throws SQLException {
-        String v = valueOn(c, sheet, "cap", todayOf(c, sheet));
+        return cap(c, sheet, todayOf(c, sheet));
+    }
+
+    /** The sheet's cap in force on a date; null when there is none. */
+    static BigDecimal cap(Connection c, String sheet, LocalDate date) throws SQLException {
+        String v = valueOn(c, sheet, "cap", date);
         return v == null ? null : new BigDecimal(v).setScale(2);
+    }
+
+    /**
+     * The sheet's caps by from-date (blank for none): a person's cap is the one in force on the date of
+     * their latest claim that counts (the sheet's today when none counts).
+     */
+    static NavigableMap<LocalDate, String> caps(Connection c, String sheet) throws SQLException {
+        return recorded(c, sheet, "cap");
+    }
+
+    /** The cap in force on a date from the caps by from-date; null when there is none. */
+    static BigDecimal capOn(NavigableMap<LocalDate, String> caps, LocalDate date) {
+        Map.Entry<LocalDate, String> e = caps.floorEntry(date);
+        return e == null || e.getValue().isEmpty() ? null : new BigDecimal(e.getValue()).setScale(2);
     }
 
     /**
@@ -1359,6 +1421,8 @@ public final class SettingsController {
         BigDecimal alert = alertThreshold(c, sheet);
         NavigableMap<LocalDate, String> modes = roundingModes(c, sheet);
         Map.Entry<LocalDate, String> mode = modes.floorEntry(today);
+        List<DatedValue> capsDated = new ArrayList<>();
+        caps(c, sheet).forEach((d, v) -> capsDated.add(new DatedValue(d.toString(), v)));
         List<DatedValue> modesDated = new ArrayList<>();
         modes.forEach((d, v) -> modesDated.add(new DatedValue(d.toString(), v)));
         List<Role> roles = new ArrayList<>();
@@ -1386,7 +1450,8 @@ public final class SettingsController {
                 reviewThreshold == null ? null : reviewThreshold.toPlainString(), escalateAfter(c, sheet),
                 reviewSla(c, sheet), String.join(",", proofKinds(c, sheet)), recordedDefaultGrade(c, sheet),
                 gradeClerkLimit(c, sheet), scoreThreshold(c, sheet, "score_mid"), scoreThreshold(c, sheet, "score_high"),
-                scoreLog(c, sheet) ? "on" : null, maxOpen(c, sheet), pendingSla(c, sheet));
+                scoreLog(c, sheet) ? "on" : null, maxOpen(c, sheet), pendingSla(c, sheet), policyVersions(c, sheet),
+                capsDated);
     }
 
     /** The kinds a proof may have; a proof added with none chosen is a receipt. */

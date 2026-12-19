@@ -2271,7 +2271,7 @@ public final class ClaimController {
 
     /**
      * Whether a clerk settling the claim must leave it PENDING: its due, as it would be fixed now, is
-     * above the clerk limit in force on the sheet's today: its person's grade's (the grade the person
+     * above the clerk limit in force on the claim's date: its person's grade's (the grade the person
      * has on the sheet's today) when one is set, else the sheet's. A steward settles anything; with no limit, or a claim whose due
      * is n/a, a clerk settles it too.
      */
@@ -2289,7 +2289,7 @@ public final class ClaimController {
         Claim claim = requireClaim(c, sheet, claimId);
         String grade = PersonController.gradeOn(PersonController.grades(c, sheet, claim.personId()),
                 SheetController.today(c, sheet));
-        BigDecimal limit = SettingsController.clerkLimitFor(c, sheet, grade);
+        BigDecimal limit = SettingsController.clerkLimitFor(c, sheet, grade, LocalDate.parse(claim.date()));
         if (limit == null) {
             return false;
         }

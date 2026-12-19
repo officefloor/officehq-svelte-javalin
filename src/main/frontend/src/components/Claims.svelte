@@ -1,6 +1,7 @@
 <script lang="ts">
   import { fig } from '../state/locale.svelte';
   import { floor } from '../state/floor.svelte';
+  import { versionOn } from '../state/policy.svelte';
   import { late } from '../state/late.svelte';
   import { session, viewDay } from '../state/session.svelte';
   import { voidReasons } from '../state/voidReasons.svelte';
@@ -889,6 +890,7 @@
         <span>ref <span data-testid="claim-ref">{c.ref ?? ''}</span></span>
         <span>tags <span data-testid="claim-tags">{tagList(c).join(', ')}</span></span>
         <span>corrects #<span data-testid="claim-corrects">{c.corrects ?? ''}</span></span>
+        <span>policy <span data-testid="claim-policy">{versionOn(c.date)}</span></span>
         <span>due <span data-testid="claim-due">{fig(dueText(claimDueCents(c, rates, grades, floor.dated, lateTerms)))}</span></span>
         <span>due by <span data-testid="claim-due-by">{dueBy(c)}</span></span>
         <span>overdue <span data-testid="claim-overdue">{overdue(c, viewDay()) ? 'yes' : 'no'}</span></span>

@@ -127,7 +127,7 @@ public final class Rollup {
             }
         }
         SettingsController.Dated floor = SettingsController.floor(c, sheet);
-        BigDecimal cap = SettingsController.cap(c, sheet);
+        java.util.NavigableMap<LocalDate, String> caps = SettingsController.caps(c, sheet);
         Map<Long, Long> cutTotals = PoolController.cutTotalsCents(c, sheet);
         StatementController.Late late = StatementController.late(c, sheet);
         Map<Long, List<ClaimController.Claim>> claims = ClaimController.claimsByPerson(c, sheet);
@@ -151,6 +151,7 @@ public final class Rollup {
                     long dueAll = 0;
                     int overdueCount = 0;
                     boolean kept = false;
+                    LocalDate latest = null; // the date of the person's latest claim that counts
                     for (ClaimController.Claim claim : claims.getOrDefault(id, List.of())) {
                         // A hold (the person's or the claim's) leaves claimed alone; only the due figures leave.
                         if (claim.corrects() == null && PersonController.countsClaimed(claim, retired.contains(id))) {
@@ -159,6 +160,8 @@ public final class Rollup {
                         if (!PersonController.countsLive(claim, holds.getOrDefault(id, List.of()), retired.contains(id))) {
                             continue;
                         }
+                        LocalDate on = LocalDate.parse(claim.date());
+                        latest = latest == null || on.isAfter(latest) ? on : latest;
                         BigDecimal figure = StatementController.due(claim, rates, personGrades, floor, late);
                         if (StatementController.overdue(claim, late)) {
                             overdueCount += 1;
@@ -188,6 +191,8 @@ public final class Rollup {
                     boolean na = !kept && StatementController.rateOn(
                             StatementController.ratesFor(rates, personGrades, today), today) == null;
                     long cut = cutTotals.getOrDefault(id, 0L);
+                    // The person's cap is the one in force on the date of their latest claim that counts.
+                    BigDecimal cap = SettingsController.capOn(caps, latest == null ? today : latest);
                     due = cap == null ? due : SettingsController.capped(due, cap, cut);
                     claimedTotal += claimed;
                     overdueFigures.add(overdue);

@@ -4,7 +4,7 @@
   import { session } from '../state/session.svelte';
   import { floor } from '../state/floor.svelte';
   import { late } from '../state/late.svelte';
-  import { cap } from '../state/cap.svelte';
+  import { policy } from '../state/policy.svelte';
   import { parentSheet } from '../state/parent.svelte';
   import { fiscal } from '../state/fiscal.svelte';
   import { PROOF_KINDS, cents } from '../api/claims';
@@ -15,7 +15,7 @@
   const sheet = session.sheet;
   parentSheet.id = null; // until this sheet's settings are read
 
-  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, floorDated: [], latePctDated: [], proofThreshold: null, noteThreshold: null, reviewThreshold: null, permissions: {}, graceDays: null, escalateAfter: null, reviewSla: null, pendingSla: null, maxOpen: null, scoreMid: null, scoreHigh: null, scoreLog: null, proofKinds: '', defaultGrade: null, entryDate: null, gradeGrace: {}, gradeProofThreshold: {}, pot: null, parent: null, fiscalStartMonth: 1, alertThreshold: null, rounding: null, roundingDated: [], gradeClerkLimit: {} });
+  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, capDated: [], policyVersions: [], floorDated: [], latePctDated: [], proofThreshold: null, noteThreshold: null, reviewThreshold: null, permissions: {}, graceDays: null, escalateAfter: null, reviewSla: null, pendingSla: null, maxOpen: null, scoreMid: null, scoreHigh: null, scoreLog: null, proofKinds: '', defaultGrade: null, entryDate: null, gradeGrace: {}, gradeProofThreshold: {}, pot: null, parent: null, fiscalStartMonth: 1, alertThreshold: null, rounding: null, roundingDated: [], gradeClerkLimit: {} });
 
   /** The settings that are dated, by the key of their fields; each is saved from its from-date. */
   // A grade's own dated settings are keyed by the grade's code (A, B, C or one added to the sheet).
@@ -125,7 +125,8 @@
     policyDateTyped = false;
     numberingFromValue = s.periodNumberingFrom ?? '';
     numberingFromTyped = false;
-    cap.cents = s.cap === null ? null : cents(s.cap);
+    policy.caps = s.capDated;
+    policy.versions = s.policyVersions;
     capValue = s.cap ?? '';
     capTyped = false;
     proofThresholdValue = s.proofThreshold ?? '';
@@ -545,6 +546,7 @@
       Period numbering from: once the sheet's today is on or after it, a claim opened is numbered within its period (blank: off)
       <input data-testid="setting-period-numbering-from" inputmode="numeric" placeholder="YYYY-MM-DD" bind:value={numberingFromValue} onfocus={() => (numberingFromTyped = true)} oninput={() => (numberingFromTyped = true)} />
     </label>
+    <p>Policy version: <span data-testid="policy-version">{settings.policyVersions.length}</span></p>
     <p>Cap in force: <span data-testid="setting-cap-current">{fig(settings.cap ?? '')}</span></p>
     <label>
       Cap: the most a person's due-total can be (blank: no cap)
