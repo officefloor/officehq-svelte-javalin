@@ -1,0 +1,80 @@
+{
+  "checkpoint": 224,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp224_cap-includes-cuts",
+  "phase": "late",
+  "type": "mutative",
+  "mutates": [
+    106,
+    109,
+    119,
+    143,
+    154,
+    189,
+    207
+  ],
+  "replaced_tests": [
+    "cp106_pool-cuts.spec.ts::pool cuts scenario 2",
+    "cp109_parent-sheet-rates.spec.ts::parent sheet rates scenario 2",
+    "cp119_cut-totals.spec.ts::cut totals",
+    "cp143_fiscal-year.spec.ts::fiscal year scenario 3",
+    "cp154_classic-summary.spec.ts::classic summary scenario 1",
+    "cp189_default-grade.spec.ts::default grade scenario 2",
+    "cp207_year-end-rollover.spec.ts::year end rollover scenario 1"
+  ],
+  "request": {
+    "spec": "The cap now covers a person's due-total plus their cut total: their due-total is held to the cap\nless their cut total (not below 0.00), and the excess is what the figures exceed that by.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe cap now covers a person's due-total plus their cut total: their due-total is held to the cap\nless their cut total (not below 0.00), and the excess is what the figures exceed that by.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "936a693e32a4fa7a76a0948059e4b6cd41a54340",
+  "reset_sha": "",
+  "preagent_sha": "e14930885916b2c1ea921e6113c3410f60239437",
+  "prev_sha": "e14930885916b2c1ea921e6113c3410f60239437",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5589796,
+    "input_tokens": 26,
+    "output_tokens": 5011,
+    "cache_read_tokens": 500638,
+    "cache_creation_tokens": 44816,
+    "num_turns": 13,
+    "duration_ms": 178521,
+    "duration_api_ms": 58779,
+    "model": "claude-opus-5-5",
+    "session_id": "43e8dfb6-8668-4548-b4cb-eea581bde1c1",
+    "stop_reason": "success",
+    "result_text": "The cap now counts a person's cut total. Their due-total is held to the cap minus their cut total (never below 0.00), and their excess is how far their figures plus their cut total go over the cap. `bin/e2e` passes all 4 tests in the spec, including the audit lines it expects.\n\nWhat changed:\n- **Front end** (`src/main/frontend/src/components/People.svelte`): the person's due-total and excess use the new rule, taking the cut total from the per-person cut totals the screen already works out. The sheet totals, header, \"my\" and watched figures all build on the person's due-total, so they follow it.\n- **Server**:\n  - `PoolController.cutTotalsCents` adds up each person's cuts across all their pools.\n  - `SettingsController.capped` now takes the cut total.\n  - `Rollup` and `StatementController` pass it in, so the `ROLLUP`/`TOTALS` audit records and a statement's saved due-total follow the same rule.\n\nNo stored data or schema change was needed.\n\nOne thing to know: changing the pot now changes due-totals whenever a cap is set. So saving the pot now writes fresh `ROLLUP`/`TOTALS` audit lines for the people it affects, which is what the test expects.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5589796,
+        "num_turns": 13,
+        "duration_ms": 178521,
+        "duration_api_ms": 58779,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp224.agent.jsonl",
+  "agent_diff_file": "cp224.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

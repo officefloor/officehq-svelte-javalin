@@ -1,0 +1,105 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 11d96d1c..f7e4ae78 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -77,16 +77,19 @@
+     people.map((p) => ({ id: p.id, grades: p.grades, claims: liveClaims(p, session.today) })),
+     rates, floor.dated, lateTerms));
+ 
+-  /** A person's due-total in cents: their figures' sum, at most the sheet's cap; null for n/a. */
++  /** A person's due-total in cents: their figures' sum, at most the sheet's cap less their cut
++   *  total (not below 0); null for n/a. */
+   function personDue(p: Person): number | null {
+     const sum = personDueUncapped(p);
+-    return sum === null || cap.cents === null ? sum : Math.min(sum, cap.cents);
++    if (sum === null || cap.cents === null) return sum;
++    return Math.min(sum, Math.max(0, cap.cents - (cutTotals.get(p.id) ?? 0)));
+   }
+ 
+-  /** How far a person's figures' sum is above the cap, in cents; 0 when it is not (or n/a). */
++  /** How far a person's figures' sum plus their cut total is above the cap, in cents; 0 when it is
++   *  not (or n/a). */
+   function personExcess(p: Person): number {
+     const sum = personDueUncapped(p);
+-    return sum === null || cap.cents === null ? 0 : Math.max(0, sum - cap.cents);
++    return sum === null || cap.cents === null ? 0 : Math.max(0, sum + (cutTotals.get(p.id) ?? 0) - cap.cents);
+   }
+ 
+   /** A person's overdue claims among those that count: how many, and their due-total in cents. */
+diff --git a/src/main/java/net/officefloor/hq/app/PoolController.java b/src/main/java/net/officefloor/hq/app/PoolController.java
+index 87241de1..7f729ed7 100644
+--- a/src/main/java/net/officefloor/hq/app/PoolController.java
++++ b/src/main/java/net/officefloor/hq/app/PoolController.java
+@@ -410,6 +410,19 @@ public final class PoolController {
+         return most + 1;
+     }
+ 
++    /** Each person's cut total in cents, by person id: their cuts across every pool they are a member of, added up. */
++    static Map<Long, Long> cutTotalsCents(Connection c, String sheet) throws SQLException {
++        Map<Long, Long> out = new java.util.HashMap<>();
++        for (Pool pool : pools(c, sheet)) {
++            for (Member m : pool.members()) {
++                if (m.personId() != null && m.cut() != null) {
++                    out.merge(m.personId(), new BigDecimal(m.cut()).movePointRight(2).longValueExact(), Long::sum);
++                }
++            }
++        }
++        return out;
++    }
++
+     /** The sheet's pools, in the order they were added, each with its members and total. */
+     static List<Pool> pools(Connection c, String sheet) throws SQLException {
+         Map<Long, String> names = new LinkedHashMap<>();
+diff --git a/src/main/java/net/officefloor/hq/app/Rollup.java b/src/main/java/net/officefloor/hq/app/Rollup.java
+index e21da63b..edac3cbe 100644
+--- a/src/main/java/net/officefloor/hq/app/Rollup.java
++++ b/src/main/java/net/officefloor/hq/app/Rollup.java
+@@ -127,6 +127,7 @@ public final class Rollup {
+         }
+         SettingsController.Dated floor = SettingsController.floor(c, sheet);
+         BigDecimal cap = SettingsController.cap(c, sheet);
++        Map<Long, Long> cutTotals = cap == null ? Map.of() : PoolController.cutTotalsCents(c, sheet);
+         StatementController.Late late = StatementController.late(c, sheet);
+         Map<Long, List<ClaimController.Claim>> claims = ClaimController.claimsByPerson(c, sheet);
+         Map<Long, List<PersonController.GradeFrom>> grades = PersonController.gradesByPerson(c, sheet);
+@@ -177,7 +178,7 @@ public final class Rollup {
+                     }
+                     boolean na = !kept && StatementController.rateOn(
+                             StatementController.ratesFor(rates, personGrades, today), today) == null;
+-                    due = SettingsController.capped(due, cap);
++                    due = SettingsController.capped(due, cap, cutTotals.getOrDefault(id, 0L));
+                     claimedTotal += claimed;
+                     overdueFigures.add(overdue);
+                     if (!na) {
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 5abd08d5..6b5fca1c 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -1269,9 +1269,10 @@ public final class SettingsController {
+         return v == null ? null : new BigDecimal(v).setScale(2);
+     }
+ 
+-    /** A due-total in cents held to the cap (none when null). */
+-    static long capped(long dueCents, BigDecimal cap) {
+-        return cap == null ? dueCents : Math.min(dueCents, cap.movePointRight(2).longValueExact());
++    /** A due-total in cents held to the cap (none when null) less the person's cut total in cents, not below 0. */
++    static long capped(long dueCents, BigDecimal cap, long cutCents) {
++        return cap == null ? dueCents
++                : Math.min(dueCents, Math.max(0, cap.movePointRight(2).longValueExact() - cutCents));
+     }
+ 
+     /**
+diff --git a/src/main/java/net/officefloor/hq/app/StatementController.java b/src/main/java/net/officefloor/hq/app/StatementController.java
+index 0e11073f..05872712 100644
+--- a/src/main/java/net/officefloor/hq/app/StatementController.java
++++ b/src/main/java/net/officefloor/hq/app/StatementController.java
+@@ -194,7 +194,8 @@ public final class StatementController {
+         // As on screen: n/a when the grade in force today has no rate today, unless a counting claim has a figure.
+         BigDecimal dueTotal = !kept && rateOn(ratesFor(rates, grades, today), today) == null
+                 ? null
+-                : BigDecimal.valueOf(SettingsController.capped(total, SettingsController.cap(c, sheet)), 2);
++                : BigDecimal.valueOf(SettingsController.capped(total, SettingsController.cap(c, sheet),
++                        PoolController.cutTotalsCents(c, sheet).getOrDefault(personId, 0L)), 2);
+         return new Taken(bound, count, dueTotal);
+     }
+ 
