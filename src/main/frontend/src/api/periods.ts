@@ -72,6 +72,15 @@ export function generateFiscalYear(sheet: string, year: string): Promise<{ made:
   return postJson<{ made: number; periods: Period[] }>(`${base(sheet)}/generate-fy`, { year });
 }
 
+/** Roll fiscal year FY<year> over (a steward only): makes the next fiscal year's twelve periods
+ *  exactly as a fiscal year generate does, and adds each person's open figure at the end of the old
+ *  year's last period to their opening balance for the new year's first period. Answers how many
+ *  periods were made and every period as it now is. Refused when the year is not yyyy (400), by
+ *  anyone but a steward (403), and for a year with no periods (409). */
+export function rolloverYear(sheet: string, year: string): Promise<{ made: number; periods: Period[] }> {
+  return postJson<{ made: number; periods: Period[] }>(`${base(sheet)}/rollover`, { year });
+}
+
 /** Generate the four calendar quarters of a year as periods named <yyyy>-Q1 to <yyyy>-Q4, each as an
  *  add would make it; a quarter whose name is in use or whose days overlap a period is left out.
  *  Answers how many were made and every period as it now is. Refused (400) when the year is not yyyy. */

@@ -9,7 +9,7 @@
   import type { Rates } from '../api/rates';
   import { DATE } from '../api/rates';
   import { fiscal, fiscalYear } from '../state/fiscal.svelte';
-  import { addPeriod, generatePeriods, generateFiscalYear, generateQuarters, importOpenings, closePeriod, softClosePeriod, reopenPeriod, lockPeriod, periodDueCents, type Period } from '../api/periods';
+  import { addPeriod, generatePeriods, generateFiscalYear, generateQuarters, rolloverYear, importOpenings, closePeriod, softClosePeriod, reopenPeriod, lockPeriod, periodDueCents, type Period } from '../api/periods';
 
   // What a claim's late charge is worked out from.
   let lateTerms = $derived({ today: session.today, pct: late.pct, policyDate: late.policyDate, rounding: late.rounding });
@@ -200,6 +200,37 @@
     }
   }
 
+  let rollYear = $state('');
+  let rolled = $state<number | null>(null);
+  let rollError = $state('');
+  let rolling = $state(false);
+
+  async function rollover(e: SubmitEvent): Promise<void> {
+    e.preventDefault();
+    if (rolling) return;
+    rollError = '';
+    rolled = null;
+    const year = rollYear.trim();
+    if (!/^\d{4}$/.test(year) || Number(year) < 1) {
+      rollError = 'Type the fiscal year as a year, YYYY.';
+      return;
+    }
+    rolling = true;
+    try {
+      const result = await rolloverYear(session.sheet, year);
+      onchange(result.periods);
+      rolled = result.made;
+    } catch (err) {
+      rollError = err instanceof HttpError && err.status === 403
+        ? 'Only a steward may roll the year over.'
+        : err instanceof HttpError && err.status === 409
+          ? `FY${year} has no periods to roll over.`
+          : 'Could not roll the year over.';
+    } finally {
+      rolling = false;
+    }
+  }
+
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (saving) return; // a second submit before the first has answered stores nothing more
@@ -307,6 +338,16 @@
     <button type="button" data-testid="period-generate-quarters" disabled={generating} onclick={generateQuarterly}>Generate quarters</button>
     {#if generated !== null}<span>made <span data-testid="period-generated">{generated}</span></span>{/if}
     {#if genError}<p data-testid="period-generate-error" role="alert">{genError}</p>{/if}
+  </form>
+
+  <form data-testid="rollover-form" onsubmit={rollover} oninput={() => (rollError = '')}>
+    <label>
+      Roll over fiscal year (YYYY)
+      <input data-testid="rollover-year" inputmode="numeric" placeholder="YYYY" bind:value={rollYear} />
+    </label>
+    <button type="submit" data-testid="rollover" disabled={rolling}>Roll the year over</button>
+    {#if rolled !== null}<span>made <span data-testid="rollover-made">{rolled}</span> periods</span>{/if}
+    {#if rollError}<p data-testid="rollover-error" role="alert">{rollError}</p>{/if}
   </form>
 
   <form data-testid="opening-import-form" onsubmit={submitOpenings} oninput={() => (openingError = '')}>

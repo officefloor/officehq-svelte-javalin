@@ -360,31 +360,11 @@ public final class PeriodController {
      * one transaction; answers how many were made.
      */
     private static int generateSpans(Connection c, String sheet, String user, List<Span> spans) throws SQLException {
-        int made = 0;
+        int made;
         List<String> lines = new ArrayList<>();
         c.setAutoCommit(false);
         try {
-            // Lock the sheet's row, as an add does, so the overlap checks hold.
-            try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
-                ps.setString(1, sheet);
-                ps.executeQuery().close();
-            }
-            for (Span s : spans) {
-                if (nameTaken(c, sheet, s.name()) || overlaps(c, sheet, s.from(), s.to())) {
-                    continue;
-                }
-                try (PreparedStatement ps = c.prepareStatement(
-                        "INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)")) {
-                    ps.setString(1, sheet);
-                    ps.setString(2, s.name());
-                    ps.setDate(3, Date.valueOf(s.from()));
-                    ps.setDate(4, Date.valueOf(s.to()));
-                    ps.executeUpdate();
-                }
-                lines.add("PERIOD_ADDED sheet=" + sheet + " by=" + user + " period=" + s.name()
-                        + " from=" + s.from() + " to=" + s.to());
-                made++;
-            }
+            made = generateSpansIn(c, sheet, user, spans, lines);
             c.commit();
         } catch (RuntimeException | SQLException e) {
             c.rollback();
@@ -394,6 +374,148 @@ public final class PeriodController {
         }
         lines.forEach(Audit::record);
         return made;
+    }
+
+    /**
+     * Makes each period in turn inside the caller's transaction, adding a PERIOD_ADDED line for each to
+     * the lines given (for the caller to write once it commits); one whose name is already a period, or
+     * whose days overlap a period on the sheet, is left out. Answers how many were made.
+     */
+    private static int generateSpansIn(Connection c, String sheet, String user, List<Span> spans, List<String> lines)
+            throws SQLException {
+        int made = 0;
+        // Lock the sheet's row, as an add does, so the overlap checks hold.
+        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
+            ps.setString(1, sheet);
+            ps.executeQuery().close();
+        }
+        for (Span s : spans) {
+            if (nameTaken(c, sheet, s.name()) || overlaps(c, sheet, s.from(), s.to())) {
+                continue;
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)")) {
+                ps.setString(1, sheet);
+                ps.setString(2, s.name());
+                ps.setDate(3, Date.valueOf(s.from()));
+                ps.setDate(4, Date.valueOf(s.to()));
+                ps.executeUpdate();
+            }
+            lines.add("PERIOD_ADDED sheet=" + sheet + " by=" + user + " period=" + s.name()
+                    + " from=" + s.from() + " to=" + s.to());
+            made++;
+        }
+        return made;
+    }
+
+    /** The months from the first to the last as periods a generate would make, named yyyy-mm. */
+    private static List<Span> monthSpans(java.time.YearMonth start, java.time.YearMonth last) {
+        List<Span> spans = new ArrayList<>();
+        for (java.time.YearMonth m = start; !m.isAfter(last); m = m.plusMonths(1)) {
+            spans.add(new Span(String.format("%04d-%02d", m.getYear(), m.getMonthValue()), m.atDay(1), m.atEndOfMonth()));
+        }
+        return spans;
+    }
+
+    /** The request body of a rollover: the old fiscal year's yyyy. */
+    public record RolloverBody(String year) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/periods/rollover — roll fiscal year FY&lt;yyyy&gt; over (a steward only;
+     * 403 otherwise): makes the next fiscal year's twelve periods exactly as a fiscal year generate
+     * does, then adds each person's open figure at the end of the old year's last period (the figures
+     * of their counting claims due by a day in a period of the old year, OPEN or PENDING at that
+     * period's end) to their opening balance for the new year's first period, each audited as
+     * OPENING_SET (a person whose figure is 0.00 is left out), then audits ROLLOVER. A year that is not
+     * four digits is refused (400), a year with no periods (409); a refusal writes nothing. A period of
+     * the old year is one whose from-date falls in it. Answers how many periods were made and every
+     * period as it now is.
+     */
+    public static void rollover(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = SheetController.sheetId(ctx);
+        RolloverBody body = ctx.bodyAsClass(RolloverBody.class);
+        String raw = body == null || body.year() == null ? "" : body.year().trim();
+        if (!raw.matches("[0-9]{4}") || Integer.parseInt(raw) < 1 || Integer.parseInt(raw) > 9998) {
+            throw new BadRequestResponse("the fiscal year must be a year, yyyy");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            SheetController.today(c, sheet); // refuses a sheet that was never loaded
+            if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+                throw new io.javalin.http.ForbiddenResponse("only a steward may roll the year over");
+            }
+            java.time.YearMonth first = java.time.YearMonth.of(Integer.parseInt(raw),
+                    SettingsController.fiscalStartMonth(c, sheet));
+            LocalDate yearFrom = first.atDay(1);
+            LocalDate yearTo = first.plusMonths(11).atEndOfMonth();
+            java.time.YearMonth next = first.plusMonths(12);
+            List<String> lines = new ArrayList<>();
+            int made;
+            c.setAutoCommit(false);
+            try {
+                try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
+                    ps.setString(1, sheet);
+                    ps.executeQuery().close();
+                }
+                List<LocalDate[]> old = new ArrayList<>();
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT from_date, to_date FROM period WHERE sheet_id = ? AND from_date >= ? AND from_date <= ?")) {
+                    ps.setString(1, sheet);
+                    ps.setDate(2, Date.valueOf(yearFrom));
+                    ps.setDate(3, Date.valueOf(yearTo));
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            old.add(new LocalDate[] {rs.getDate(1).toLocalDate(), rs.getDate(2).toLocalDate()});
+                        }
+                    }
+                }
+                if (old.isEmpty()) {
+                    throw new ConflictResponse("FY" + raw + " has no periods");
+                }
+                LocalDate end = old.stream().map(q -> q[1]).max(LocalDate::compareTo).get();
+                Map<Long, BigDecimal> open = openFigures(c, sheet, old, end);
+                made = generateSpansIn(c, sheet, user, monthSpans(next, next.plusMonths(11)), lines);
+                Object[] target = periodNamed(c, sheet, String.format("%04d-%02d", next.getYear(), next.getMonthValue()));
+                if (target != null) {
+                    Map<Long, String> names = new HashMap<>();
+                    try (PreparedStatement ps = c.prepareStatement("SELECT id, name FROM person WHERE sheet_id = ?")) {
+                        ps.setString(1, sheet);
+                        try (ResultSet rs = ps.executeQuery()) {
+                            while (rs.next()) {
+                                names.put(rs.getLong(1), rs.getString(2));
+                            }
+                        }
+                    }
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "MERGE INTO period_opening t USING (VALUES (CAST(? AS BIGINT), CAST(? AS BIGINT), CAST(? AS DECIMAL(19, 2)))) s (period_id, person_id, amount)"
+                                    + " ON t.period_id = s.period_id AND t.person_id = s.person_id"
+                                    + " WHEN MATCHED THEN UPDATE SET t.amount = t.amount + s.amount"
+                                    + " WHEN NOT MATCHED THEN INSERT (period_id, person_id, amount) VALUES (s.period_id, s.person_id, s.amount)")) {
+                        for (Map.Entry<Long, BigDecimal> e : open.entrySet()) {
+                            if (e.getValue().signum() <= 0) {
+                                continue;
+                            }
+                            ps.setLong(1, (Long) target[0]);
+                            ps.setLong(2, e.getKey());
+                            ps.setBigDecimal(3, e.getValue());
+                            ps.executeUpdate();
+                            lines.add("OPENING_SET sheet=" + sheet + " by=" + user + " name=" + names.get(e.getKey())
+                                    + " period=" + target[1] + " amount=" + e.getValue().setScale(2).toPlainString());
+                        }
+                    }
+                }
+                lines.add("ROLLOVER sheet=" + sheet + " by=" + user + " fy=FY" + raw + " periods=" + made);
+                c.commit();
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(true);
+            }
+            lines.forEach(Audit::record);
+            ctx.json(new Generated(made, periods(c, sheet)));
+        }
     }
 
     /** The request body of a quarters generate: the calendar year's yyyy. */
@@ -825,6 +947,16 @@ public final class PeriodController {
                 }
             }
         }
+        return openFigures(c, sheet, earlier, to);
+    }
+
+    /**
+     * Each person's open figure (by person id, in the order added): the figures now of their counting
+     * claims due by a day in one of the periods given (each a from and to date) that were still OPEN or
+     * PENDING at the end of the day given, under the same live rules as the period figures.
+     */
+    private static Map<Long, BigDecimal> openFigures(Connection c, String sheet, List<LocalDate[]> earlier, LocalDate to)
+            throws SQLException {
         Map<Long, BigDecimal> out = new java.util.LinkedHashMap<>();
         Map<String, List<StatementController.Rate>> rates = StatementController.ratesByGrade(c, sheet);
         Map<Long, List<PersonController.GradeFrom>> grades = PersonController.gradesByPerson(c, sheet);
