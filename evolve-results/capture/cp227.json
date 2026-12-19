@@ -1,0 +1,64 @@
+{
+  "checkpoint": 227,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp227_preview-exports",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Exports taken while a preview date is set use the preview figures.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nExports taken while a preview date is set use the preview figures.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "b683c2bf741e8645768017a27c2c34508f0f42b2",
+  "reset_sha": "",
+  "preagent_sha": "b683c2bf741e8645768017a27c2c34508f0f42b2",
+  "prev_sha": "b683c2bf741e8645768017a27c2c34508f0f42b2",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.33544480000000004,
+    "input_tokens": 18,
+    "output_tokens": 2158,
+    "cache_read_tokens": 251504,
+    "cache_creation_tokens": 30239,
+    "num_turns": 9,
+    "duration_ms": 174480,
+    "duration_api_ms": 33602,
+    "model": "claude-opus-5-5",
+    "session_id": "69f1adf2-6615-45f4-aad5-f05b926ff6ad",
+    "stop_reason": "success",
+    "result_text": "This needed no code changes: the app already does what the request asks, and `bin/e2e` passes all 4 tests on the code as it stands (1.6 minutes).\n\nThe people and claims exports are built in the browser from the same figures the screen shows (`src/main/frontend/src/components/People.svelte:647-663`). Those figures are worked out on `viewDay()`, which is the preview date while one is set and the sheet's today otherwise. So with Ada's claim and a preview of 2026-05-01, both exports give a due of `11.00`. Without a preview, or once it's cleared, they give `10.00`, which is exactly what the test expects.\n\nI also looked at the pools export, since the test doesn't cover it. It uses `viewDay()` too, so it follows the preview the same way. The statement export is computed the same way as the people and claims exports, so it should follow the preview as well.\n\nI haven't edited any files.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.33544480000000004,
+        "num_turns": 9,
+        "duration_ms": 174480,
+        "duration_api_ms": 33602,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp227.agent.jsonl",
+  "agent_diff_file": "cp227.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
