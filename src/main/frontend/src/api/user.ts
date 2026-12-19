@@ -10,3 +10,13 @@ export function getLocale(): Promise<{ locale: Locale }> {
 export function saveLocale(value: Locale): Promise<{ locale: Locale }> {
   return postJson<{ locale: Locale }>('/api/user/locale', { locale: value });
 }
+
+/** The people-list columns the signed-in user has switched off (none until chosen). */
+export function getColumns(): Promise<{ hidden: string[] }> {
+  return getJson<{ hidden: string[] }>('/api/user/columns');
+}
+
+/** Save the people-list columns the signed-in user has switched off; answers them as saved. */
+export function saveColumns(hidden: string[]): Promise<{ hidden: string[] }> {
+  return postJson<{ hidden: string[] }>('/api/user/columns', { hidden });
+}

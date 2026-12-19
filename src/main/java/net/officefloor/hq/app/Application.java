@@ -65,6 +65,8 @@ public class Application {
             // The signed-in user's own preferences, kept per user across sheets.
             config.routes.get("/api/user/locale", UserController::locale);
             config.routes.post("/api/user/locale", UserController::setLocale);
+            config.routes.get("/api/user/columns", UserController::columns);
+            config.routes.post("/api/user/columns", UserController::setColumns);
             config.routes.post("/api/sheets/{id}/load", SheetController::load);
             config.routes.post("/api/sheets/{id}/archive", Rollup.tracked(SheetController::archive));
             config.routes.post("/api/sheets/{id}/today", Rollup.tracked(SheetController::setToday));
