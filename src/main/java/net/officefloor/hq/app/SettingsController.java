@@ -75,6 +75,10 @@ import java.util.regex.Pattern;
  * not dated): while both are set each person shows a band — HIGH when their score is at or above the
  * high threshold, MID when at or above the mid one, else LOW.
  *
+ * The score log (score-log; on or blank; not dated): while on, changing the sheet's today writes a
+ * SCORE line per person, in list order, with their score on the day being left, ahead of the
+ * SNAPSHOT lines (see SheetController#setToday).
+ *
  * The rounding mode (dated, like the floor): half-up or half-even, blank for none. A claim whose date has
  * one in force rounds every live figure by it; one with none in force on its date rounds by the policy date.
  */
@@ -129,7 +133,7 @@ public final class SettingsController {
             Map<String, Integer> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent,
             int fiscalStartMonth, String alertThreshold, String rounding, List<DatedValue> roundingDated, String reviewThreshold,
             Integer escalateAfter, Integer reviewSla, String proofKinds, String defaultGrade,
-            Map<String, String> gradeClerkLimit, Integer scoreMid, Integer scoreHigh) {
+            Map<String, String> gradeClerkLimit, Integer scoreMid, Integer scoreHigh, String scoreLog) {
     }
 
     /** The request body of a role set. */
@@ -153,7 +157,7 @@ public final class SettingsController {
             String parent, String fiscalStartMonth, String alertThreshold, String rounding, String roundingFrom,
             String reviewThreshold, String reviewThresholdFrom, String escalateAfter, String reviewSla,
             String proofKinds, String defaultGrade, Map<String, String> gradeClerkLimit,
-            Map<String, String> gradeClerkLimitFrom, String scoreMid, String scoreHigh) {
+            Map<String, String> gradeClerkLimitFrom, String scoreMid, String scoreHigh, String scoreLog) {
     }
 
     /** GET /api/sheets/{id}/settings — the sheet's roles and clerk limit. */
@@ -219,7 +223,7 @@ public final class SettingsController {
         String sheet = SheetController.sheetId(ctx);
         SettingsBody body = ctx.bodyAsClass(SettingsBody.class);
         if (body == null) {
-            body = new SettingsBody(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+            body = new SettingsBody(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
         }
         // The dated settings to record, in the order they are audited: key, value as stored, typed from-date.
         List<String[]> dated = new ArrayList<>();
@@ -363,6 +367,7 @@ public final class SettingsController {
         }
         scoreThreshold(body.scoreMid(), "mid"); // refuses a threshold that is not a whole number before anything is written
         scoreThreshold(body.scoreHigh(), "high");
+        scoreLogOf(body.scoreLog()); // refuses anything but on or blank before anything is written
         boolean setFiscalStart = body.fiscalStartMonth() != null;
         int fiscalStart = 1;
         if (setFiscalStart && !body.fiscalStartMonth().trim().isEmpty()) {
@@ -581,6 +586,18 @@ public final class SettingsController {
                 }
                 if (body.scoreHigh() != null) {
                     saveScoreThreshold(c, user, sheet, "score_high", "score-high", scoreThreshold(body.scoreHigh(), "high"));
+                }
+                if (body.scoreLog() != null) {
+                    boolean on = scoreLogOf(body.scoreLog());
+                    try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET score_log = ? WHERE id = ?")) {
+                        ps.setBoolean(1, on);
+                        ps.setString(2, sheet);
+                        if (ps.executeUpdate() == 0) {
+                            throw new NotFoundResponse("no such sheet");
+                        }
+                    }
+                    Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=score-log value="
+                            + (on ? "on" : ""));
                 }
                 if (body.proofKinds() != null) {
                     String kinds = String.join(",", proofKindsOf(body.proofKinds()));
@@ -872,6 +889,27 @@ public final class SettingsController {
             throw new BadRequestResponse("the " + which + " score threshold must be a whole number, or blank");
         }
         return Integer.parseInt(raw.trim());
+    }
+
+    /** A typed score log switch: true for on, false when blank. Refuses (400) any other. */
+    private static boolean scoreLogOf(String raw) {
+        if (raw == null || raw.trim().isEmpty()) {
+            return false;
+        }
+        if (!raw.trim().equals("on")) {
+            throw new BadRequestResponse("the score log must be on, or blank");
+        }
+        return true;
+    }
+
+    /** Whether the sheet's score log is on. */
+    static boolean scoreLog(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT score_log FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getBoolean(1);
+            }
+        }
     }
 
     /** Writes one score threshold (null: none) and its SETTING_CHANGED line. */
@@ -1265,7 +1303,8 @@ public final class SettingsController {
                 mode == null || mode.getValue().isEmpty() ? null : mode.getValue(), modesDated,
                 reviewThreshold == null ? null : reviewThreshold.toPlainString(), escalateAfter(c, sheet),
                 reviewSla(c, sheet), String.join(",", proofKinds(c, sheet)), recordedDefaultGrade(c, sheet),
-                gradeClerkLimit(c, sheet), scoreThreshold(c, sheet, "score_mid"), scoreThreshold(c, sheet, "score_high"));
+                gradeClerkLimit(c, sheet), scoreThreshold(c, sheet, "score_mid"), scoreThreshold(c, sheet, "score_high"),
+                scoreLog(c, sheet) ? "on" : null);
     }
 
     /** The kinds a proof may have; a proof added with none chosen is a receipt. */

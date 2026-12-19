@@ -380,6 +380,10 @@ public final class SheetController {
                         throw new NotFoundResponse("no such sheet");
                     }
                 }
+                if (leaving != null && SettingsController.scoreLog(c, id)) {
+                    leaving.people().values().forEach(f -> Audit.record("SCORE sheet=" + id + " by=" + user
+                            + " name=" + f.name() + " score=" + f.score()));
+                }
                 if (leaving != null) {
                     snapshot(c, id, user, left, leaving);
                 }

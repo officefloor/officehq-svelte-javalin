@@ -14,7 +14,7 @@
   const sheet = session.sheet;
   parentSheet.id = null; // until this sheet's settings are read
 
-  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, floorDated: [], latePctDated: [], proofThreshold: null, noteThreshold: null, reviewThreshold: null, permissions: {}, graceDays: null, escalateAfter: null, reviewSla: null, scoreMid: null, scoreHigh: null, proofKinds: '', defaultGrade: null, entryDate: null, gradeGrace: {}, gradeProofThreshold: {}, pot: null, parent: null, fiscalStartMonth: 1, alertThreshold: null, rounding: null, roundingDated: [], gradeClerkLimit: {} });
+  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, floorDated: [], latePctDated: [], proofThreshold: null, noteThreshold: null, reviewThreshold: null, permissions: {}, graceDays: null, escalateAfter: null, reviewSla: null, scoreMid: null, scoreHigh: null, scoreLog: null, proofKinds: '', defaultGrade: null, entryDate: null, gradeGrace: {}, gradeProofThreshold: {}, pot: null, parent: null, fiscalStartMonth: 1, alertThreshold: null, rounding: null, roundingDated: [], gradeClerkLimit: {} });
 
   /** The settings that are dated, by the key of their fields; each is saved from its from-date. */
   type DatedKey = 'clerk-limit' | 'clerk-limit-A' | 'clerk-limit-B' | 'clerk-limit-C' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'grace-A' | 'grace-B' | 'grace-C' | 'late-pct' | 'cap' | 'proof-threshold' | 'proof-threshold-A' | 'proof-threshold-B' | 'proof-threshold-C' | 'note-threshold' | 'review-threshold' | 'rounding';
@@ -65,6 +65,8 @@
   let scoreMidTyped = $state(false);
   let scoreHighValue = $state('');
   let scoreHighTyped = $state(false);
+  let scoreLogValue = $state('');
+  let scoreLogTyped = $state(false);
   let proofKindsValue = $state('');
   let proofKindsTyped = $state(false);
   let defaultGradeValue = $state('');
@@ -140,6 +142,8 @@
     scoreMidTyped = false;
     scoreHighValue = s.scoreHigh === null ? '' : String(s.scoreHigh);
     scoreHighTyped = false;
+    scoreLogValue = s.scoreLog ?? '';
+    scoreLogTyped = false;
     proofKindsValue = s.proofKinds;
     proofKindsTyped = false;
     defaultGradeValue = s.defaultGrade ?? '';
@@ -250,6 +254,7 @@
     if (reviewSlaTyped) change.reviewSla = reviewSlaValue.trim();
     if (scoreMidTyped) change.scoreMid = scoreMidValue.trim();
     if (scoreHighTyped) change.scoreHigh = scoreHighValue.trim();
+    if (scoreLogTyped) change.scoreLog = scoreLogValue.trim();
     if (proofKindsTyped) change.proofKinds = proofKindsValue.trim();
     if (defaultGradeTyped) change.defaultGrade = defaultGradeValue.trim().toUpperCase();
     if (entryDateTyped) change.entryDate = entryDateValue.trim();
@@ -361,6 +366,10 @@
     }
     if ((change.scoreMid && !WHOLE.test(change.scoreMid)) || (change.scoreHigh && !WHOLE.test(change.scoreHigh))) {
       settingsError = 'Type each score threshold as a whole number, or leave it blank for none.';
+      return;
+    }
+    if (change.scoreLog && change.scoreLog !== 'on') {
+      settingsError = 'Type the score log as on, or leave it blank for off.';
       return;
     }
     if (change.proofKinds && change.proofKinds.split(',').some((k) => k.trim() !== '' && !(PROOF_KINDS as readonly string[]).includes(k.trim().toLowerCase()))) {
@@ -587,6 +596,11 @@
     <label>
       High score threshold: while both thresholds are set, a person whose score is at or above this is HIGH (blank: none)
       <input data-testid="setting-score-high" inputmode="numeric" bind:value={scoreHighValue} onfocus={() => (scoreHighTyped = true)} oninput={() => (scoreHighTyped = true)} />
+    </label>
+    <p>Score log (on, or blank: off): <span data-testid="setting-score-log-current">{settings.scoreLog ?? ''}</span></p>
+    <label>
+      Score log: while on, changing the sheet's today records each person's score on the day being left (on, or blank: off)
+      <input data-testid="setting-score-log" bind:value={scoreLogValue} onfocus={() => (scoreLogTyped = true)} oninput={() => (scoreLogTyped = true)} />
     </label>
     <p>Proof kinds (blank: none): <span data-testid="setting-proof-kinds-current">{settings.proofKinds}</span></p>
     <label>

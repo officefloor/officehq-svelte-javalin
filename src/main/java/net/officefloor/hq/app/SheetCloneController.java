@@ -100,9 +100,9 @@ public final class SheetCloneController {
     private static void copy(Connection c, String from, String to, String user) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "INSERT INTO sheet (id, created_by, today, policy_date, period_numbering_from, grace_days, "
-                        + "entry_date, settle_batch, pot, fiscal_start_month, alert_threshold, escalate_after, review_sla, score_mid, score_high, cloned_from) "
+                        + "entry_date, settle_batch, pot, fiscal_start_month, alert_threshold, escalate_after, review_sla, score_mid, score_high, score_log, cloned_from) "
                         + "SELECT ?, ?, today, policy_date, period_numbering_from, grace_days, entry_date, "
-                        + "settle_batch, pot, fiscal_start_month, alert_threshold, escalate_after, review_sla, score_mid, score_high, ? FROM sheet WHERE id = ?")) {
+                        + "settle_batch, pot, fiscal_start_month, alert_threshold, escalate_after, review_sla, score_mid, score_high, score_log, ? FROM sheet WHERE id = ?")) {
             ps.setString(1, to);
             ps.setString(2, user);
             ps.setString(3, from);

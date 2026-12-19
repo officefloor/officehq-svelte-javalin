@@ -83,6 +83,8 @@ export interface Settings {
    *  bandOf). Not dated. */
   scoreMid: number | null;
   scoreHigh: number | null;
+  /** The score log switch: on, or null when off. */
+  scoreLog: string | null;
   /** The proof kinds, comma separated ('' for none): while set, a claim above the proof threshold
    *  needs at least one proof of each listed kind before it can be settled or approved. Not dated. */
   proofKinds: string;
@@ -182,6 +184,7 @@ export interface SettingsChange {
   /** The score thresholds, whole numbers (may be negative); blank: none. Not dated. */
   scoreMid?: string;
   scoreHigh?: string;
+  scoreLog?: string;
   /** The proof kinds, comma separated, each receipt or photo; blank: none. Not dated. */
   proofKinds?: string;
   /** A, B or C; blank: none (A). Not dated. */

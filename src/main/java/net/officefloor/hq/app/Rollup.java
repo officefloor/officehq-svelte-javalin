@@ -36,7 +36,7 @@ public final class Rollup {
     }
 
     /** A person's figures: claimed (two decimals) and due-total (two decimals or n/a). */
-    record Figures(String name, String claimed, String dueTotal, String overdueTotal) {
+    record Figures(String name, String claimed, String dueTotal, String overdueTotal, long score) {
     }
 
     /** The sheet's figures: each person's by id in list order, and the sheet's totals. */
@@ -140,6 +140,8 @@ public final class Rollup {
                     long claimed = 0;
                     long due = 0;
                     long overdue = 0;
+                    long settled = 0;
+                    int overdueCount = 0;
                     boolean kept = false;
                     for (ClaimController.Claim claim : claims.getOrDefault(id, List.of())) {
                         // A hold (the person's or the claim's) leaves claimed alone; only the due figures leave.
@@ -150,6 +152,12 @@ public final class Rollup {
                             continue;
                         }
                         BigDecimal figure = StatementController.due(claim, rates, personGrades, floor, late);
+                        if (StatementController.overdue(claim, late)) {
+                            overdueCount += 1;
+                        }
+                        if (figure != null && claim.status().equals("SETTLED")) {
+                            settled += toCents(figure);
+                        }
                         if (figure != null) {
                             kept = true;
                             due += toCents(figure);
@@ -167,12 +175,19 @@ public final class Rollup {
                         dueFigures.add(due);
                     }
                     people.put(id, new Figures(rs.getString(2), cents(claimed), na ? "n/a" : cents(due),
-                            cents(overdue)));
+                            cents(overdue), score(settled, overdueCount)));
                 }
             }
         }
         return new Snapshot(people, cents(claimedTotal), cents(trimmedSum(dueFigures)),
                 cents(trimmedSum(overdueFigures)), SettingsController.alertThreshold(c, sheet));
+    }
+
+    /** A person's score: their settled figures divided by 100, minus 5 for every overdue claim that
+     *  counts, rounded half to even to a whole number (as the front end's scoreOf). */
+    static long score(long settledCents, int overdueCount) {
+        return BigDecimal.valueOf(settledCents - 50_000L * overdueCount, 4)
+                .setScale(0, java.math.RoundingMode.HALF_EVEN).longValueExact();
     }
 
     /** The sum of figures, leaving out the single highest and single lowest when there are three or more. */
