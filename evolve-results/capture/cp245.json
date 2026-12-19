@@ -1,0 +1,64 @@
+{
+  "checkpoint": 245,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp245_rate-withdraw",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can withdraw a rate (a button on the rate row; RATE_WITHDRAWN grade=<grade> from=<date\nwhen one>): the newest version of that grade and from-date is removed and the version before it, when there is one, applies again; with no version before it the rate is gone. Anyone else is\nrefused.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can withdraw a rate (a button on the rate row; RATE_WITHDRAWN grade=<grade> from=<date\nwhen one>): the newest version of that grade and from-date is removed and the version before it, when there is one, applies again; with no version before it the rate is gone. Anyone else is\nrefused.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "da99e4af3b0e5b6ca1d0b742f2e53708446afbf5",
+  "reset_sha": "",
+  "preagent_sha": "190d07bebdb893b5aa60e6283c6e3c5d628f946d",
+  "prev_sha": "190d07bebdb893b5aa60e6283c6e3c5d628f946d",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.6699708,
+    "input_tokens": 28,
+    "output_tokens": 6294,
+    "cache_read_tokens": 555614,
+    "cache_creation_tokens": 54107,
+    "num_turns": 15,
+    "duration_ms": 279387,
+    "duration_api_ms": 67865,
+    "model": "claude-opus-5-5",
+    "session_id": "0b8809b2-c10c-4612-a5f4-14ee9492b2fb",
+    "stop_reason": "success",
+    "result_text": "Stewards can now withdraw a rate, and all 4 acceptance tests pass in `bin/e2e`.\n\n**What it does:** each rate row now has a Withdraw button (`rate-withdraw`). It removes the newest version for that grade and from-date. If there's an older version, that one applies again, with its own percent, to-date, forward-only mark and version number. If there isn't, the rate is gone. Each withdraw writes `RATE_WITHDRAWN sheet=\u2026 by=\u2026 grade=<grade>`, adding ` from=<date>` only when the rate has one. The rollup and totals lines that follow come from the existing tracking wrapper.\n\n**Refusals:** anyone who isn't a steward is refused. A user acting under a delegation of the steward role is treated as a steward, the same as in the other steward-only actions. A grade and from-date with no rate of the sheet's own is also refused. Either way nothing is written, and the message shows in the rate form's existing error element (`rate-form-error`), which is where the test looks for it.\n\n**Changes:**\n- **Server:** a new `RateController.withdraw` handler, registered as `POST /api/sheets/{id}/rates/withdraw` in `Application`.\n- **Front end:** a `withdrawRate` call in `api/rates.ts`, and the button in `Rates.svelte`.\n- **Database:** no migration was needed. The older versions were already kept in the `rate_version` table.\n\nRates inherited from a parent sheet can't be withdrawn here; the button only appears on the sheet's own rates.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.6699708,
+        "num_turns": 15,
+        "duration_ms": 279387,
+        "duration_api_ms": 67865,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp245.agent.jsonl",
+  "agent_diff_file": "cp245.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
