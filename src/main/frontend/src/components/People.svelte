@@ -940,7 +940,7 @@
 </script>
 
 <Header peopleCount={people.length} {statuses} {dueTotal} overdueTotal={overdueAll.total} {mine} />
-<!-- As of a date, the consolidated figures are the sheet's own as they stand now, with its descendants'. -->
+<!-- As of a date, the consolidated figures are the sheet's own and its descendants', each as it stood at the end of that date. -->
 {#if session.asOf}
   <Consolidated peopleCount={descendants.peopleCount} dueTotal={descendants.dueTotal} overdueTotal={descendants.overdueTotal} />
 {:else}

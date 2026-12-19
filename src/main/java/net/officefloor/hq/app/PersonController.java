@@ -1927,13 +1927,13 @@ public final class PersonController {
         }
     }
 
-    /** A closed period's total for the merged person is added to the other's. */
+    /** A closed period's total and carried figure for the merged person are added to the other's. */
     private static void movePeriodTotals(Connection c, long fromId, long intoId) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "MERGE INTO period_person_total t USING (SELECT period_id, total FROM period_person_total "
+                "MERGE INTO period_person_total t USING (SELECT period_id, total, carried FROM period_person_total "
                         + "WHERE person_id = ?) s ON t.period_id = s.period_id AND t.person_id = ? "
-                        + "WHEN MATCHED THEN UPDATE SET t.total = t.total + s.total "
-                        + "WHEN NOT MATCHED THEN INSERT (period_id, person_id, total) VALUES (s.period_id, ?, s.total)")) {
+                        + "WHEN MATCHED THEN UPDATE SET t.total = t.total + s.total, t.carried = t.carried + s.carried "
+                        + "WHEN NOT MATCHED THEN INSERT (period_id, person_id, total, carried) VALUES (s.period_id, ?, s.total, s.carried)")) {
             ps.setLong(1, fromId);
             ps.setLong(2, intoId);
             ps.setLong(3, intoId);

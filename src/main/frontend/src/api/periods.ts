@@ -21,6 +21,9 @@ export interface Period {
   /** Whether the period is soft-closed: its figures are fixed (closedTotal, closedPeople) as when it
    *  was soft-closed, but claims due by a day in it can still be added and changed. */
   softClosed: boolean;
+  /** Each person's carried figure for the period fixed when it was closed or soft-closed, by person
+   *  id, two decimals; a person absent was added since and has 0.00. Null while it is open. */
+  closedCarried: Record<string, string> | null;
   /** The most OPEN or PENDING claims a person may have due by a day in the period; null for no cap. */
   cap: number | null;
 }
@@ -123,11 +126,16 @@ export function personPeriodDueCents(period: Period, person: Person, rates: Rate
   return sum;
 }
 
-/** A person's carried figure for a period in cents: the due figures now (live ones at least the floor)
+/** A person's carried figure for a period in cents: for a closed or soft-closed period, the figure
+ *  fixed for them when it was closed (0 for someone added since); else the due figures now (live ones at least the floor)
  *  of their counting claims that belong to a period ending before this one starts and were still OPEN
  *  or PENDING at the end of this period's last day, by the status log, under the same live rules as the
  *  period figures (a claim with no figure adds nothing). */
 export function personPeriodCarriedCents(period: Period, periods: Period[], person: Person, rates: Rates, floor: DatedValue[], late: Late): number {
+  if (period.closedCarried != null) {
+    const fixed = period.closedCarried[String(person.id)];
+    return fixed === undefined ? 0 : cents(fixed);
+  }
   const earlier = periods.filter((q) => q.to < period.from);
   let sum = 0;
   for (const c of person.claims) {

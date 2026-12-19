@@ -96,7 +96,9 @@ public final class SheetController {
      * GET /api/sheets/{id}/descendants — the figures of every sheet below this one (its children, the
      * sheets naming it as their parent, then theirs and so on), each sheet's as it shows them itself
      * now, added up. The sheet's own figures are not included: the screen adds them as it shows them;
-     * with {@code ?self=true} (the screen shows the sheet as of a date) they are, as they stand now.
+     * with {@code ?self=true} (the screen shows the sheet as of a date) they are. With an as-of date
+     * (the request's {@code X-As-Of}), every sheet's figures are as it stood at the end of that date,
+     * with that date as its today (see {@link History#asOf}); the tree is the sheets' as it is now.
      */
     public static void descendants(Context ctx) throws SQLException {
         user(ctx);
@@ -110,8 +112,9 @@ public final class SheetController {
         long due = 0;
         long overdue = 0;
         try (Connection c = Database.dataSource().getConnection()) {
+            LocalDate asOf = asOf(ctx);
             if ("true".equals(ctx.queryParam("self"))) {
-                Rollup.Snapshot figures = Rollup.snapshot(c, id);
+                Rollup.Snapshot figures = figures(c, id, asOf);
                 people += figures.people().size();
                 due += new java.math.BigDecimal(figures.dueTotal()).movePointRight(2).longValueExact();
                 overdue += new java.math.BigDecimal(figures.overdueTotal()).movePointRight(2).longValueExact();
@@ -132,7 +135,7 @@ public final class SheetController {
                         continue;
                     }
                     queue.add(child);
-                    Rollup.Snapshot figures = Rollup.snapshot(c, child);
+                    Rollup.Snapshot figures = figures(c, child, asOf);
                     sheets++;
                     people += figures.people().size();
                     due += new java.math.BigDecimal(figures.dueTotal()).movePointRight(2).longValueExact();
@@ -141,6 +144,16 @@ public final class SheetController {
             }
         }
         ctx.json(new DescendantFigures(sheets, people, due, overdue));
+    }
+
+    /** A sheet's figures as it shows them now, or as it stood at the end of an as-of date. */
+    private static Rollup.Snapshot figures(Connection c, String sheet, LocalDate asOf) throws SQLException {
+        if (asOf == null) {
+            return Rollup.snapshot(c, sheet);
+        }
+        try (History.AsOf then = History.asOf(sheet, asOf)) {
+            return Rollup.snapshot(then.connection(), sheet);
+        }
     }
 
     /** POST /api/sheets/{id}/load — load (and, the first time, start) the sheet. */
