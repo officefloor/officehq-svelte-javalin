@@ -13,6 +13,9 @@ export interface Rate {
   to: string | null;
   /** The sheet it is set on: 0 for this sheet, 1 for its parent, 2 for the parent's parent, and so on. */
   level: number;
+  /** How many versions it has: 1 when first set, one more each time its grade and from-date are set
+   *  again. The newest is the one shown, and in force. */
+  version: number;
 }
 
 /** Every rate on a sheet, by grade then from-date (the one with none first), then those of its
@@ -260,7 +263,7 @@ export function agedCents(claims: Claim[], rates: Rates, grades: GradeFrom[], fl
  *  keeps its figure, so it does not change; a settled claim is not counted. */
 export function ratePreviewCents(people: { grades: GradeFrom[]; claims: Claim[] }[], rates: Rates, grade: Grade,
   pct: string, floor: DatedValue[], late: Late): { count: number; diff: number } {
-  const candidate: Rates = [...rates.filter((r) => r.grade !== grade), { grade, pct, from: null, to: null, level: 0 }];
+  const candidate: Rates = [...rates.filter((r) => r.grade !== grade), { grade, pct, from: null, to: null, level: 0, version: 1 }];
   let count = 0;
   let diff = 0;
   for (const p of people) {

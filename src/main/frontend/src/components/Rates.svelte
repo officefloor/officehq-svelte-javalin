@@ -120,6 +120,7 @@
             <li data-testid="rate-row-{g}-{r.from ?? 'start'}">
               <span data-testid="rate-pct">{r.pct}</span>% from {r.from ?? 'the start'}{#if r.to}
                 through <span data-testid="rate-to">{r.to}</span>{/if}
+              (version <span data-testid="rate-version">{r.version}</span>)
             </li>
           {/each}
         </ul>

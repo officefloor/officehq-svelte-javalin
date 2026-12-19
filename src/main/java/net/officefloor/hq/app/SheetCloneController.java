@@ -123,8 +123,10 @@ public final class SheetCloneController {
                         + "SELECT ?, action, roles FROM sheet_permission WHERE sheet_id = ?",
                 "INSERT INTO sheet_role (sheet_id, user_name, role) "
                         + "SELECT ?, user_name, role FROM sheet_role WHERE sheet_id = ?",
-                "INSERT INTO rate (sheet_id, grade, pct, from_date, to_date) "
-                        + "SELECT ?, grade, pct, from_date, to_date FROM rate WHERE sheet_id = ?",
+                "INSERT INTO rate (sheet_id, grade, pct, from_date, to_date, version) "
+                        + "SELECT ?, grade, pct, from_date, to_date, version FROM rate WHERE sheet_id = ?",
+                "INSERT INTO rate_version (sheet_id, grade, from_date, version, pct, to_date) "
+                        + "SELECT ?, grade, from_date, version, pct, to_date FROM rate_version WHERE sheet_id = ?",
                 "INSERT INTO holiday (sheet_id, holiday_date) "
                         + "SELECT ?, holiday_date FROM holiday WHERE sheet_id = ?",
                 "INSERT INTO void_reason (sheet_id, reason, seq) "
