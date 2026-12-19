@@ -46,6 +46,13 @@ import java.util.regex.Pattern;
  * <p>A membership may carry a from-date and a to-date (inclusive; either open when not given). A
  * member whose dates do not include the sheet's today is left out entirely: their share counts
  * 0.00 in the total and the balance, and they get no cut (shown as none, null).
+ *
+ * <p>A crew is also a pool, listed after the sheet's own pools in the order the crews were added,
+ * under the crew's name: its members are the lead and then the crew's members in the order added,
+ * at equal shares (100.00 split as a person's patrons' shares are: each the even share rounded half
+ * to even, the remainder on the lead). It shares the sheet's pot like any pool that is a member of
+ * none. Its members come from the crew alone: none can be added to it, and it cannot be a member of
+ * another pool. A pool cannot take a crew's name, nor a crew a pool's.
  */
 public final class PoolController {
 
@@ -100,7 +107,7 @@ public final class PoolController {
      * member of none, else its cut in the pool above; null for none).
      */
     public record Pool(long id, String name, List<Member> members, String totalShare, boolean balanced, String pot,
-            Long parentId, String ownPot) {
+            Long parentId, String ownPot, Long crewId) {
     }
 
     /** GET /api/sheets/{id}/pools — the sheet's pools, in the order they were added. */
@@ -135,6 +142,9 @@ public final class PoolController {
                     if (p.name().equals(name)) {
                         throw new ConflictResponse(name + " is already a pool");
                     }
+                }
+                if (CrewController.crews(c, sheet).stream().anyMatch(crew -> crew.name().equals(name))) {
+                    throw new ConflictResponse(name + " is already a crew");
                 }
                 try (PreparedStatement ps = c.prepareStatement("INSERT INTO pool (sheet_id, name) VALUES (?, ?)")) {
                     ps.setString(1, sheet);
@@ -205,6 +215,9 @@ public final class PoolController {
                 if (pool == null) {
                     throw new NotFoundResponse("no such pool");
                 }
+                if (pool.crewId() != null) {
+                    throw new ConflictResponse(pool.name() + " is a crew: its members are the crew's");
+                }
                 String person;
                 if (body.personId() != null) {
                     try (PreparedStatement ps = c.prepareStatement("SELECT name FROM person WHERE id = ? AND sheet_id = ?")) {
@@ -226,6 +239,9 @@ public final class PoolController {
                         throw new NotFoundResponse("no such pool");
                     }
                     person = member.name();
+                    if (member.crewId() != null) {
+                        throw new ConflictResponse(member.name() + " is a crew and cannot be a member of a pool");
+                    }
                     checkNesting(byId, pool, member);
                 }
                 try (PreparedStatement ps = c.prepareStatement(
@@ -303,6 +319,7 @@ public final class PoolController {
             }
         }
         String today = SheetController.today(c, sheet).toString();
+        Map<Long, Long> crewIds = new LinkedHashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT m.pool_id, m.person_id, p.name, m.share, p.retired_from, m.member_pool_id, q.name, m.from_date, m.to_date "
                         + "FROM pool_member m LEFT JOIN person p ON p.id = m.person_id "
@@ -332,6 +349,7 @@ public final class PoolController {
                 }
             }
         }
+        crewPools(c, sheet, names, members, crewIds);
         BigDecimal pot = SettingsController.pot(c, sheet);
         Map<Long, List<PersonController.Hold>> holds = PersonController.holdsByPerson(c, sheet);
         for (List<Member> list : members.values()) {
@@ -364,9 +382,47 @@ public final class PoolController {
                 list = cuts(list, own);
             }
             out.add(new Pool(id, e.getValue(), list, total.toPlainString(), balanced,
-                    pot == null ? null : pot.toPlainString(), parents.get(id), own == null ? null : own.toPlainString()));
+                    pot == null ? null : pot.toPlainString(), parents.get(id), own == null ? null : own.toPlainString(),
+                    crewIds.get(id)));
         }
         return out;
+    }
+
+    /**
+     * Adds each crew as a pool, under the id -crewId (never a stored pool's): the lead then the
+     * members in the order added, at equal shares with the remainder on the lead.
+     */
+    private static void crewPools(Connection c, String sheet, Map<Long, String> names, Map<Long, List<Member>> members,
+            Map<Long, Long> crewIds) throws SQLException {
+        List<CrewController.Crew> crews = CrewController.crews(c, sheet);
+        if (crews.isEmpty()) {
+            return;
+        }
+        Map<Long, Boolean> retired = new LinkedHashMap<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT id, retired_from FROM person WHERE sheet_id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    retired.put(rs.getLong(1), rs.getDate(2) != null);
+                }
+            }
+        }
+        for (CrewController.Crew crew : crews) {
+            long id = -crew.id();
+            int n = crew.members().size() + 1;
+            BigDecimal each = HUNDRED.divide(BigDecimal.valueOf(n), 2, RoundingMode.HALF_EVEN);
+            BigDecimal lead = HUNDRED.subtract(each.multiply(BigDecimal.valueOf(n - 1)));
+            List<Member> list = new ArrayList<>();
+            list.add(new Member(crew.leadId(), null, crew.lead(), lead.toPlainString(),
+                    retired.getOrDefault(crew.leadId(), false), null, false, null, null, true));
+            for (CrewController.Member m : crew.members()) {
+                list.add(new Member(m.personId(), null, m.name(), each.toPlainString(),
+                        retired.getOrDefault(m.personId(), false), null, false, null, null, true));
+            }
+            names.put(id, crew.name());
+            members.put(id, list);
+            crewIds.put(id, crew.id());
+        }
     }
 
     /** A pool's own pot (null for none), memoised in pots. */

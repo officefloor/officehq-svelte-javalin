@@ -4,9 +4,15 @@
   import { HttpError } from '../api/http';
   import { SHARE, addPool, addPoolMember, allCuts, getPools, memberKey, totalHundredths, type Pool, type PoolMember } from '../api/pools';
   import { holdCovers, type Person } from '../api/people';
+  import type { Crew } from '../api/crews';
   import { downloadCsv } from '../lib/csv';
 
-  let { people, pools = $bindable([]) }: { people: Person[]; pools?: Pool[] } = $props();
+  let { people, crews = [], pools = $bindable([]) }: {
+    people: Person[];
+    /** The sheet's crews as last read: each is also a pool, so the pools are re-read when they change. */
+    crews?: Crew[];
+    pools?: Pool[];
+  } = $props();
 
   const sheet = session.sheet;
 
@@ -22,9 +28,11 @@
   /** The error shown on one pool's row. */
   let rowError = $state<{ id: number; message: string } | null>(null);
 
-  // Re-read whenever someone joins or leaves the list (a merge moves pool memberships).
+  // Re-read whenever someone joins or leaves the list (a merge moves pool memberships), or the
+  // crews change (each crew is also a pool).
   $effect(() => {
     void people.length;
+    void crews;
     getPools(sheet).then((p) => (pools = p)).catch(() => (formError = 'Could not load the pools.'));
   });
 
@@ -81,8 +89,12 @@
       formError = 'Type a name.';
       return;
     }
-    if (pools.some((p) => p.name === wanted)) {
+    if (pools.some((p) => p.name === wanted && p.crewId === null)) {
       formError = `${wanted} is already a pool.`;
+      return;
+    }
+    if (crews.some((c) => c.name === wanted) || pools.some((p) => p.name === wanted)) {
+      formError = `${wanted} is already a crew.`;
       return;
     }
     saving = true;
@@ -171,7 +183,7 @@
             {#each people as p (p.id)}
               <option value={String(p.id)}>{p.name}</option>
             {/each}
-            {#each pools as q (q.id)}
+            {#each pools.filter((q) => q.crewId === null) as q (q.id)}
               <option value={`pool:${q.id}`}>pool:{q.name}</option>
             {/each}
           </select>

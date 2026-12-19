@@ -17,6 +17,7 @@ import java.util.Map;
  * The sheet's crews. A crew has a unique name, a lead (a person of the sheet) and members: other
  * people of the sheet, each at most once, never the lead. A crew's due-total (the lead's and the
  * members' due-totals added up, n/a skipped) is worked out by the front end as it shows them.
+ * A crew is also a pool (see {@link PoolController}); a crew cannot take a pool's name.
  */
 public final class CrewController {
 
@@ -74,6 +75,15 @@ public final class CrewController {
                 for (Crew crew : crews(c, sheet)) {
                     if (crew.name().equals(name)) {
                         throw new ConflictResponse(name + " is already a crew");
+                    }
+                }
+                try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM pool WHERE sheet_id = ? AND name = ?")) {
+                    ps.setString(1, sheet);
+                    ps.setString(2, name);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (rs.next()) {
+                            throw new ConflictResponse(name + " is already a pool");
+                        }
                     }
                 }
                 try (PreparedStatement ps = c.prepareStatement(

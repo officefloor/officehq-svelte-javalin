@@ -56,6 +56,10 @@ export interface Pool {
   pot: string | null;
   /** The pool this one is a member of, or null for none. */
   parentId: number | null;
+  /** The crew this pool is (its members are the crew's lead and members at equal shares, the
+   *  remainder on the lead; none can be added, and it is a member of no pool), or null for a pool
+   *  of the sheet's own. */
+  crewId: number | null;
 }
 
 /** A member's key, unique within its pool: the person's id, or pool-<name> for a pool. */

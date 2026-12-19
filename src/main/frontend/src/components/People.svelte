@@ -968,7 +968,7 @@
 {/if}
 <Rates {rates} {people} late={lateTerms} onchange={(r) => (rates = r)} />
 <Periods {periods} {people} {rates} onchange={(ps) => (periods = ps)} />
-<Pools {people} bind:pools />
+<Pools {people} {crews} bind:pools />
 <Crews {people} {personDue} bind:crews />
 <Summary {people} {periods} {statuses} {tagDue} {monthDue} {gradeToday} {personDue}
   personActive={(p) => isActive(p, session.today)}
