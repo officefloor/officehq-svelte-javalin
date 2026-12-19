@@ -308,12 +308,14 @@ export function bulkRedate(sheet: string, claimIds: number[], date: string): Pro
   return postJson<BulkRedated>(`${sheetBase(sheet)}/bulk-redate`, { claimIds, date });
 }
 
-/** How a paste went: how many DRAFT claims it added. */
+/** How a paste went: how many claims it added, how many DRAFTs it updated, and how many lines went through. */
 export interface Pasted {
   added: number;
+  updated: number;
+  done: number;
 }
 
-/** Add a DRAFT claim per line of name,amount,date,note; refused whole if any line fails. */
+/** Add and open a claim per line of name,amount,date,note (a line matching a DRAFT updates and opens it); refused whole if any line fails. */
 export function pasteClaims(sheet: string, text: string): Promise<Pasted> {
   return postJson<Pasted>(`${sheetBase(sheet)}/paste-claims`, { text });
 }
