@@ -241,6 +241,17 @@ public final class SheetController {
     /** Writes a SNAPSHOT line per person, in list order, with the due-total as it stands now. */
     private static void snapshot(Connection c, String id, String user) throws SQLException {
         Rollup.Snapshot now = Rollup.snapshot(c, id);
+        LocalDate left = today(c, id);
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO person_snapshot (sheet_id, person_id, snapshot_date, due_total) VALUES (?, ?, ?, ?)")) {
+            for (Map.Entry<Long, Rollup.Figures> e : now.people().entrySet()) {
+                ps.setString(1, id);
+                ps.setLong(2, e.getKey());
+                ps.setDate(3, Date.valueOf(left));
+                ps.setString(4, e.getValue().dueTotal());
+                ps.executeUpdate();
+            }
+        }
         now.people().values().forEach(f -> Audit.record("SNAPSHOT sheet=" + id + " by=" + user
                 + " name=" + f.name() + " due-total=" + f.dueTotal()));
     }

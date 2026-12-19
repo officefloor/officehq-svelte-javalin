@@ -79,6 +79,8 @@ export interface Person {
   clashing: boolean;
   /** The person's tags, sorted and comma separated (each trimmed and lower-cased); null for none. */
   tags: string | null;
+  /** One line per SNAPSHOT written for the person, oldest first: the day being left, then the due-total. */
+  snapshots: string[];
 }
 
 /** A person's tags, sorted; empty when they have none. */

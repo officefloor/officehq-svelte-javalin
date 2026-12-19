@@ -37,7 +37,7 @@ public final class PersonController {
             long statementCount, String statedTotal, String statementDate, String retiredFrom, boolean held,
             List<Long> patrons, List<GradeFrom> grades, List<Hold> holds, List<String> watchers, Integer terms,
             String contact, List<String> aliases, boolean clashing, String origin, List<Retirement> retirements,
-            String tags) {
+            String tags, List<String> snapshots) {
 
         /**
          * The person with their grade history; their grade is the one in force on {@code today}. Clashing:
@@ -46,10 +46,10 @@ public final class PersonController {
         Person(long id, String name, List<GradeFrom> grades, LocalDate today, long version,
                 List<ClaimController.Claim> claims, StatementController.Summary s, String retiredFrom, List<Hold> holds,
                 List<Long> patrons, List<String> watchers, Integer terms, String contact, List<String> aliases,
-                boolean clashing, String origin, List<Retirement> retirements, String tags) {
+                boolean clashing, String origin, List<Retirement> retirements, String tags, List<String> snapshots) {
             this(id, name, gradeOn(grades, today), version, claims, s.count(), s.statedTotal(), s.date(), retiredFrom,
                     !holds.isEmpty(), patrons, grades, holds, watchers, terms, contact, aliases, clashing, origin,
-                    retirements, tags);
+                    retirements, tags, snapshots);
         }
     }
 
@@ -117,7 +117,7 @@ public final class PersonController {
             Audit.record(addedLine(sheet, user, body));
             ctx.status(201).json(new Person(id, body.name(), List.of(new GradeFrom(body.grade(), null)), today,
                     1, List.of(), StatementController.Summary.NONE, null, List.of(), List.of(), List.of(),
-                    termsOf(body), contact, List.of(), false, null, List.of(), body.tags()));
+                    termsOf(body), contact, List.of(), false, null, List.of(), body.tags(), List.of()));
         }
     }
 
@@ -1107,7 +1107,8 @@ public final class PersonController {
                         patronsByPerson(c, sheet).getOrDefault(personId, List.of()),
                         watchers(c, sheet, personId), rs.getObject(5, Integer.class), rs.getString(6),
                         aliases, clashes(treeKeys(c, sheet, null), rs.getString(1), aliases), rs.getString(7),
-                        retirementsByPerson(c, sheet).getOrDefault(personId, List.of()), rs.getString(8));
+                        retirementsByPerson(c, sheet).getOrDefault(personId, List.of()), rs.getString(8),
+                        snapshotsByPerson(c, sheet).getOrDefault(personId, List.of()));
             }
         }
     }
@@ -1339,6 +1340,7 @@ public final class PersonController {
                 moveStatements(c, sheet, fromId, intoId);
                 for (String sql : List.of(
                         "DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?",
+                "DELETE FROM person_snapshot WHERE sheet_id = ? AND person_id = ?",
                 "DELETE FROM person_retirement WHERE sheet_id = ? AND person_id = ?",
                         "DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ?",
                         "DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ?",
@@ -1733,6 +1735,7 @@ public final class PersonController {
                 "DELETE FROM claim WHERE sheet_id = ? AND person_id = ?",
                 "DELETE FROM statement WHERE sheet_id = ? AND person_id = ?",
                 "DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?",
+                "DELETE FROM person_snapshot WHERE sheet_id = ? AND person_id = ?",
                 "DELETE FROM person_retirement WHERE sheet_id = ? AND person_id = ?",
                 "DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ?",
                 "DELETE FROM person_grade WHERE sheet_id = ? AND person_id = ?",
@@ -2054,6 +2057,22 @@ public final class PersonController {
         }
     }
 
+    /** Each person's snapshot lines, oldest first: the day being left, then their due-total on it. */
+    static Map<Long, List<String>> snapshotsByPerson(Connection c, String sheet) throws SQLException {
+        Map<Long, List<String>> out = new java.util.HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT person_id, snapshot_date, due_total FROM person_snapshot WHERE sheet_id = ? ORDER BY id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>())
+                            .add(rs.getDate(2).toLocalDate() + " " + rs.getString(3));
+                }
+            }
+        }
+        return out;
+    }
+
     private static List<Person> people(Connection c, String sheet) throws SQLException {
         List<Person> out = new ArrayList<>();
         Map<Long, List<ClaimController.Claim>> claims = ClaimController.claimsByPerson(c, sheet);
@@ -2066,6 +2085,7 @@ public final class PersonController {
         LocalDate today = SheetController.today(c, sheet);
         java.util.Set<String> tree = treeKeys(c, sheet, null);
         Map<Long, List<Retirement>> retirements = retirementsByPerson(c, sheet);
+        Map<Long, List<String>> snapshots = snapshotsByPerson(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, name, grade, version, retired_from, terms, contact, origin_sheet, tags FROM person WHERE sheet_id = ? ORDER BY list_order, id")) {
             ps.setString(1, sheet);
@@ -2079,7 +2099,8 @@ public final class PersonController {
                             watchers.getOrDefault(id, List.of()), rs.getObject(6, Integer.class), rs.getString(7),
                             aliases.getOrDefault(id, List.of()),
                             clashes(tree, rs.getString(2), aliases.getOrDefault(id, List.of())), rs.getString(8),
-                            retirements.getOrDefault(id, List.of()), rs.getString(9)));
+                            retirements.getOrDefault(id, List.of()), rs.getString(9),
+                            snapshots.getOrDefault(id, List.of())));
                 }
             }
         }

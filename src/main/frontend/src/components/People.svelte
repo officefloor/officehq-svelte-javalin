@@ -1180,6 +1180,9 @@
           <ul data-testid="person-retirements">
             {#each p.retirements as r, i (i)}<li data-testid="person-retirement-line">{r.from} to {r.to}</li>{/each}
           </ul>
+          <ul data-testid="person-snapshots">
+            {#each p.snapshots ?? [] as line, i (i)}<li data-testid="person-snapshot-line">{line}</li>{/each}
+          </ul>
           <span>active <span data-testid="person-active">{isActive(p, session.today) ? 'yes' : 'no'}</span></span>
           <span>on hold <span data-testid="person-hold">{p.held ? 'yes' : 'no'}</span></span>
           <span>patrons <span data-testid="person-patrons">{patronNames(p)}</span></span>
