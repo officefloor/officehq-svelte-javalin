@@ -1,0 +1,122 @@
+diff --git a/src/main/frontend/src/api/pools.ts b/src/main/frontend/src/api/pools.ts
+index bf431a85..dd5f3cd0 100644
+--- a/src/main/frontend/src/api/pools.ts
++++ b/src/main/frontend/src/api/pools.ts
+@@ -125,7 +125,7 @@ function cutOf(pot: bigint, share: bigint, shares: bigint): bigint {
+ /** The members' cuts of the pot, by member key (see memberKey), two decimals. A member with a cut is
+  *  neither retired nor on hold (null when every current member is retired); each such member's cut is the pot times their share over the shares
+  *  of the members with a cut, added up, rounded half to even (0.00 for the others), the remainder to
+- *  the largest share (the earliest added on a tie), so they total the pot; every cut is 0.00 when no
++ *  the smallest non-zero cut (the latest added on a tie; with none, the last member with a share), so they total the pot; every cut is 0.00 when no
+  *  member has one; a member whose dates do not include the sheet's today has none
+  *  (no entry). Null when there is no pot or the pool is unbalanced. */
+ export function cuts(pot: string | null, members: PoolMember[], state: MemberState): Map<string, string> | null {
+@@ -135,11 +135,23 @@ export function cuts(pot: string | null, members: PoolMember[], state: MemberSta
+   const hasCut = (m: PoolMember) => counts(m, state) && !state.retired(m) && !state.held(m);
+   const shares = members.reduce((sum, m) => sum + (hasCut(m) ? hundredths(m.share) : 0n), 0n);
+   const each = members.map((m) => (hasCut(m) && shares > 0n ? cutOf(p, hundredths(m.share), shares) : 0n));
+-  let largest = -1;
+-  members.forEach((m, i) => {
+-    if (hasCut(m) && (largest < 0 || hundredths(m.share) > hundredths(members[largest].share))) largest = i;
++  // The remainder goes to the smallest non-zero cut (the latest added on a tie); with no non-zero
++  // cut, to the last member with a cut and a share (else the last member with a cut).
++  let to = -1;
++  each.forEach((c, i) => {
++    if (hasCut(members[i]) && c > 0n && (to < 0 || c <= each[to])) to = i;
+   });
+-  if (largest >= 0) each[largest] += p - each.reduce((a, b) => a + b, 0n);
++  if (to < 0) {
++    members.forEach((m, i) => {
++      if (hasCut(m) && hundredths(m.share) > 0n) to = i;
++    });
++  }
++  if (to < 0) {
++    members.forEach((m, i) => {
++      if (hasCut(m)) to = i;
++    });
++  }
++  if (to >= 0) each[to] += p - each.reduce((a, b) => a + b, 0n);
+   // A member left out by their dates has no cut at all.
+   return new Map(
+     members.filter((m) => memberCurrent(m, state.today)).map((m) => [memberKey(m), money(each[members.indexOf(m)])]),
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 34699715..3354ecd8 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -1212,10 +1212,10 @@ public final class ClaimController {
+                 throw new ConflictResponse("a settled or voided claim cannot move to another person");
+             }
+         }
+-        // A numbered claim moved to another person takes the next number in its sequence; its old
+-        // number is never used again. A draft has no number and gets none.
++        // A numbered claim moved (or relisted under its own person by a bulk reassign) takes the next
++        // number in its sequence; its old number is never used again. A draft has no number and gets none.
+         String number = claim.number();
+-        if (number != null && fromId != toId) {
++        if (number != null) {
+             number = nextNumber(c, sheet, LocalDate.parse(claim.dueBy()));
+             setNumber(c, sheet, claimId, number);
+         }
+diff --git a/src/main/java/net/officefloor/hq/app/PoolController.java b/src/main/java/net/officefloor/hq/app/PoolController.java
+index 6bf95370..8a647c78 100644
+--- a/src/main/java/net/officefloor/hq/app/PoolController.java
++++ b/src/main/java/net/officefloor/hq/app/PoolController.java
+@@ -24,8 +24,8 @@ import java.util.regex.Pattern;
+  * percent. A pool's total share counts every member's share, a retired member's as given; it is
+  * balanced when the total is exactly 100.00. With a pot set, each member of a balanced pool has a
+  * cut: the pot times their share over 100, rounded half to even to two decimals; the remainder,
+- * the pot less the cuts summed, goes to the member with the largest share (the earliest added on
+- * a tie), so the cuts total the pot. An unbalanced pool, or no pot, has no cuts.
++ * the pot less the cuts summed, goes to the member with the smallest non-zero cut (the latest added on
++ * a tie; a member with no cut gets none; with no non-zero cut, the last member with a share), so the cuts total the pot. An unbalanced pool, or no pot, has no cuts.
+  *
+  * <p>A retired member is left out of the cuts (0.00), their share spread over the others as a held
+  * member's is (below). A pool whose every current member is retired has no cuts.
+@@ -33,7 +33,7 @@ import java.util.regex.Pattern;
+  * <p>A person with a hold in force on the sheet's today (a hold whose dates include today), or a
+  * retired person, gets no cut (0.00): their share is spread over the other members with a cut in proportion to their
+  * shares, so each member's cut is the pot times their share over the shares of the members with a
+- * cut, added up (rounded half to even, the remainder to the largest share as above; every cut is
++ * cut, added up (rounded half to even, the remainder to the smallest non-zero cut as above; every cut is
+  * 0.00 when no member is left with a cut and not every member is retired). A hold, or a retirement,
+  * changes neither the total share nor the balance.
+  *
+@@ -408,7 +408,7 @@ public final class PoolController {
+         }
+         List<BigDecimal> cuts = new ArrayList<>();
+         BigDecimal sum = BigDecimal.ZERO.setScale(2);
+-        int largest = -1;
++        int to = -1;
+         for (int i = 0; i < members.size(); i++) {
+             Member m = members.get(i);
+             BigDecimal share = new BigDecimal(m.share());
+@@ -416,12 +416,25 @@ public final class PoolController {
+                     : pot.multiply(share).divide(shares, 2, RoundingMode.HALF_EVEN);
+             cuts.add(cut);
+             sum = sum.add(cut);
+-            if (m.hasCut() && (largest < 0 || share.compareTo(new BigDecimal(members.get(largest).share())) > 0)) {
+-                largest = i;
++            // The remainder goes to the smallest non-zero cut, the latest added on a tie.
++            if (m.hasCut() && cut.signum() > 0 && (to < 0 || cut.compareTo(cuts.get(to)) <= 0)) {
++                to = i;
+             }
+         }
+-        if (largest >= 0) {
+-            cuts.set(largest, cuts.get(largest).add(pot.subtract(sum)));
++        // With no non-zero cut, to the last member with a cut and a share (else the last with a cut).
++        for (int i = 0; to < 0 && i < members.size(); i++) {
++            Member m = members.get(members.size() - 1 - i);
++            if (m.hasCut() && new BigDecimal(m.share()).signum() > 0) {
++                to = members.size() - 1 - i;
++            }
++        }
++        for (int i = members.size() - 1; to < 0 && i >= 0; i--) {
++            if (members.get(i).hasCut()) {
++                to = i;
++            }
++        }
++        if (to >= 0) {
++            cuts.set(to, cuts.get(to).add(pot.subtract(sum)));
+         }
+         List<Member> out = new ArrayList<>();
+         for (int i = 0; i < members.size(); i++) {
