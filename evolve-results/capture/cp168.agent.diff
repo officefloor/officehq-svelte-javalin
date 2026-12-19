@@ -1,0 +1,239 @@
+diff --git a/src/main/frontend/src/api/pools.ts b/src/main/frontend/src/api/pools.ts
+index dd5f3cd0..d2a66cf7 100644
+--- a/src/main/frontend/src/api/pools.ts
++++ b/src/main/frontend/src/api/pools.ts
+@@ -56,6 +56,10 @@ export interface Pool {
+   pot: string | null;
+   /** The pool this one is a member of, or null for none. */
+   parentId: number | null;
++  /** The crew this pool is (its members are the crew's lead and members at equal shares, the
++   *  remainder on the lead; none can be added, and it is a member of no pool), or null for a pool
++   *  of the sheet's own. */
++  crewId: number | null;
+ }
+ 
+ /** A member's key, unique within its pool: the person's id, or pool-<name> for a pool. */
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index e215b9aa..1876087e 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -968,7 +968,7 @@
+ {/if}
+ <Rates {rates} {people} late={lateTerms} onchange={(r) => (rates = r)} />
+ <Periods {periods} {people} {rates} onchange={(ps) => (periods = ps)} />
+-<Pools {people} bind:pools />
++<Pools {people} {crews} bind:pools />
+ <Crews {people} {personDue} bind:crews />
+ <Summary {people} {periods} {statuses} {tagDue} {monthDue} {gradeToday} {personDue}
+   personActive={(p) => isActive(p, session.today)}
+diff --git a/src/main/frontend/src/components/Pools.svelte b/src/main/frontend/src/components/Pools.svelte
+index c33e200a..cb7d5d5e 100644
+--- a/src/main/frontend/src/components/Pools.svelte
++++ b/src/main/frontend/src/components/Pools.svelte
+@@ -4,9 +4,15 @@
+   import { HttpError } from '../api/http';
+   import { SHARE, addPool, addPoolMember, allCuts, getPools, memberKey, totalHundredths, type Pool, type PoolMember } from '../api/pools';
+   import { holdCovers, type Person } from '../api/people';
++  import type { Crew } from '../api/crews';
+   import { downloadCsv } from '../lib/csv';
+ 
+-  let { people, pools = $bindable([]) }: { people: Person[]; pools?: Pool[] } = $props();
++  let { people, crews = [], pools = $bindable([]) }: {
++    people: Person[];
++    /** The sheet's crews as last read: each is also a pool, so the pools are re-read when they change. */
++    crews?: Crew[];
++    pools?: Pool[];
++  } = $props();
+ 
+   const sheet = session.sheet;
+ 
+@@ -22,9 +28,11 @@
+   /** The error shown on one pool's row. */
+   let rowError = $state<{ id: number; message: string } | null>(null);
+ 
+-  // Re-read whenever someone joins or leaves the list (a merge moves pool memberships).
++  // Re-read whenever someone joins or leaves the list (a merge moves pool memberships), or the
++  // crews change (each crew is also a pool).
+   $effect(() => {
+     void people.length;
++    void crews;
+     getPools(sheet).then((p) => (pools = p)).catch(() => (formError = 'Could not load the pools.'));
+   });
+ 
+@@ -81,10 +89,14 @@
+       formError = 'Type a name.';
+       return;
+     }
+-    if (pools.some((p) => p.name === wanted)) {
++    if (pools.some((p) => p.name === wanted && p.crewId === null)) {
+       formError = `${wanted} is already a pool.`;
+       return;
+     }
++    if (crews.some((c) => c.name === wanted) || pools.some((p) => p.name === wanted)) {
++      formError = `${wanted} is already a crew.`;
++      return;
++    }
+     saving = true;
+     try {
+       pools = await addPool(sheet, wanted);
+@@ -171,7 +183,7 @@
+             {#each people as p (p.id)}
+               <option value={String(p.id)}>{p.name}</option>
+             {/each}
+-            {#each pools as q (q.id)}
++            {#each pools.filter((q) => q.crewId === null) as q (q.id)}
+               <option value={`pool:${q.id}`}>pool:{q.name}</option>
+             {/each}
+           </select>
+diff --git a/src/main/java/net/officefloor/hq/app/CrewController.java b/src/main/java/net/officefloor/hq/app/CrewController.java
+index 771bd391..ff22e298 100644
+--- a/src/main/java/net/officefloor/hq/app/CrewController.java
++++ b/src/main/java/net/officefloor/hq/app/CrewController.java
+@@ -17,6 +17,7 @@ import java.util.Map;
+  * The sheet's crews. A crew has a unique name, a lead (a person of the sheet) and members: other
+  * people of the sheet, each at most once, never the lead. A crew's due-total (the lead's and the
+  * members' due-totals added up, n/a skipped) is worked out by the front end as it shows them.
++ * A crew is also a pool (see {@link PoolController}); a crew cannot take a pool's name.
+  */
+ public final class CrewController {
+ 
+@@ -76,6 +77,15 @@ public final class CrewController {
+                         throw new ConflictResponse(name + " is already a crew");
+                     }
+                 }
++                try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM pool WHERE sheet_id = ? AND name = ?")) {
++                    ps.setString(1, sheet);
++                    ps.setString(2, name);
++                    try (ResultSet rs = ps.executeQuery()) {
++                        if (rs.next()) {
++                            throw new ConflictResponse(name + " is already a pool");
++                        }
++                    }
++                }
+                 try (PreparedStatement ps = c.prepareStatement(
+                         "INSERT INTO crew (sheet_id, name, lead_id) VALUES (?, ?, ?)")) {
+                     ps.setString(1, sheet);
+diff --git a/src/main/java/net/officefloor/hq/app/PoolController.java b/src/main/java/net/officefloor/hq/app/PoolController.java
+index 8a647c78..028367db 100644
+--- a/src/main/java/net/officefloor/hq/app/PoolController.java
++++ b/src/main/java/net/officefloor/hq/app/PoolController.java
+@@ -46,6 +46,13 @@ import java.util.regex.Pattern;
+  * <p>A membership may carry a from-date and a to-date (inclusive; either open when not given). A
+  * member whose dates do not include the sheet's today is left out entirely: their share counts
+  * 0.00 in the total and the balance, and they get no cut (shown as none, null).
++ *
++ * <p>A crew is also a pool, listed after the sheet's own pools in the order the crews were added,
++ * under the crew's name: its members are the lead and then the crew's members in the order added,
++ * at equal shares (100.00 split as a person's patrons' shares are: each the even share rounded half
++ * to even, the remainder on the lead). It shares the sheet's pot like any pool that is a member of
++ * none. Its members come from the crew alone: none can be added to it, and it cannot be a member of
++ * another pool. A pool cannot take a crew's name, nor a crew a pool's.
+  */
+ public final class PoolController {
+ 
+@@ -100,7 +107,7 @@ public final class PoolController {
+      * member of none, else its cut in the pool above; null for none).
+      */
+     public record Pool(long id, String name, List<Member> members, String totalShare, boolean balanced, String pot,
+-            Long parentId, String ownPot) {
++            Long parentId, String ownPot, Long crewId) {
+     }
+ 
+     /** GET /api/sheets/{id}/pools — the sheet's pools, in the order they were added. */
+@@ -136,6 +143,9 @@ public final class PoolController {
+                         throw new ConflictResponse(name + " is already a pool");
+                     }
+                 }
++                if (CrewController.crews(c, sheet).stream().anyMatch(crew -> crew.name().equals(name))) {
++                    throw new ConflictResponse(name + " is already a crew");
++                }
+                 try (PreparedStatement ps = c.prepareStatement("INSERT INTO pool (sheet_id, name) VALUES (?, ?)")) {
+                     ps.setString(1, sheet);
+                     ps.setString(2, name);
+@@ -205,6 +215,9 @@ public final class PoolController {
+                 if (pool == null) {
+                     throw new NotFoundResponse("no such pool");
+                 }
++                if (pool.crewId() != null) {
++                    throw new ConflictResponse(pool.name() + " is a crew: its members are the crew's");
++                }
+                 String person;
+                 if (body.personId() != null) {
+                     try (PreparedStatement ps = c.prepareStatement("SELECT name FROM person WHERE id = ? AND sheet_id = ?")) {
+@@ -226,6 +239,9 @@ public final class PoolController {
+                         throw new NotFoundResponse("no such pool");
+                     }
+                     person = member.name();
++                    if (member.crewId() != null) {
++                        throw new ConflictResponse(member.name() + " is a crew and cannot be a member of a pool");
++                    }
+                     checkNesting(byId, pool, member);
+                 }
+                 try (PreparedStatement ps = c.prepareStatement(
+@@ -303,6 +319,7 @@ public final class PoolController {
+             }
+         }
+         String today = SheetController.today(c, sheet).toString();
++        Map<Long, Long> crewIds = new LinkedHashMap<>();
+         try (PreparedStatement ps = c.prepareStatement(
+                 "SELECT m.pool_id, m.person_id, p.name, m.share, p.retired_from, m.member_pool_id, q.name, m.from_date, m.to_date "
+                         + "FROM pool_member m LEFT JOIN person p ON p.id = m.person_id "
+@@ -332,6 +349,7 @@ public final class PoolController {
+                 }
+             }
+         }
++        crewPools(c, sheet, names, members, crewIds);
+         BigDecimal pot = SettingsController.pot(c, sheet);
+         Map<Long, List<PersonController.Hold>> holds = PersonController.holdsByPerson(c, sheet);
+         for (List<Member> list : members.values()) {
+@@ -364,11 +382,49 @@ public final class PoolController {
+                 list = cuts(list, own);
+             }
+             out.add(new Pool(id, e.getValue(), list, total.toPlainString(), balanced,
+-                    pot == null ? null : pot.toPlainString(), parents.get(id), own == null ? null : own.toPlainString()));
++                    pot == null ? null : pot.toPlainString(), parents.get(id), own == null ? null : own.toPlainString(),
++                    crewIds.get(id)));
+         }
+         return out;
+     }
+ 
++    /**
++     * Adds each crew as a pool, under the id -crewId (never a stored pool's): the lead then the
++     * members in the order added, at equal shares with the remainder on the lead.
++     */
++    private static void crewPools(Connection c, String sheet, Map<Long, String> names, Map<Long, List<Member>> members,
++            Map<Long, Long> crewIds) throws SQLException {
++        List<CrewController.Crew> crews = CrewController.crews(c, sheet);
++        if (crews.isEmpty()) {
++            return;
++        }
++        Map<Long, Boolean> retired = new LinkedHashMap<>();
++        try (PreparedStatement ps = c.prepareStatement("SELECT id, retired_from FROM person WHERE sheet_id = ?")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    retired.put(rs.getLong(1), rs.getDate(2) != null);
++                }
++            }
++        }
++        for (CrewController.Crew crew : crews) {
++            long id = -crew.id();
++            int n = crew.members().size() + 1;
++            BigDecimal each = HUNDRED.divide(BigDecimal.valueOf(n), 2, RoundingMode.HALF_EVEN);
++            BigDecimal lead = HUNDRED.subtract(each.multiply(BigDecimal.valueOf(n - 1)));
++            List<Member> list = new ArrayList<>();
++            list.add(new Member(crew.leadId(), null, crew.lead(), lead.toPlainString(),
++                    retired.getOrDefault(crew.leadId(), false), null, false, null, null, true));
++            for (CrewController.Member m : crew.members()) {
++                list.add(new Member(m.personId(), null, m.name(), each.toPlainString(),
++                        retired.getOrDefault(m.personId(), false), null, false, null, null, true));
++            }
++            names.put(id, crew.name());
++            members.put(id, list);
++            crewIds.put(id, crew.id());
++        }
++    }
++
+     /** A pool's own pot (null for none), memoised in pots. */
+     private static BigDecimal potOf(long id, BigDecimal sheetPot, Map<Long, Long> parents, Map<Long, List<Member>> members,
+             Map<Long, BigDecimal> totals, Map<Long, BigDecimal> pots, int depth) {
