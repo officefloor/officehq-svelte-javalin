@@ -43,7 +43,8 @@ public final class ClaimController {
      * the date of the claim it corrects (null for any other claim): it rounds by that date. The due-by
      * was fixed when the claim was created (see {@link #termsFor}). The log is the claim's status log,
      * oldest first (see {@link #logStatus}). The deferred-until is the date an OPEN claim was deferred to
-     * (null when never deferred); deferred is whether the sheet's today is still before it — a deferred
+     * (null when never deferred); deferred is whether the sheet's today is still before it and no statement
+     * binds the claim (a bound claim's deferral takes effect only once the binding ends) — a deferred
      * claim counts in no total, is not overdue, cannot be settled and is left unbound by a statement.
      * The locked-by is the user whose open editor holds the claim (see {@link #lock}); null when none.
      * The reminded-on is the last sheet-today a reminder was written for the claim (see {@link #remind}); null when none.
@@ -2812,7 +2813,7 @@ public final class ClaimController {
                 "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, "
                         + "(SELECT k.claim_date FROM claim k WHERE k.sheet_id = claim.sheet_id AND k.person_id = claim.person_id "
                         + "AND k.claim_number = claim.corrects), deferred_until, "
-                        + "(deferred_until IS NOT NULL AND deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by, late_entry, reminded_on, ext_ref, tags, void_reason, edited_by, settle_batch, added_seq, review_on, waived, photo_proofs, held, review_assignee, pending_on "
+                        + "(deferred_until IS NOT NULL AND NOT stated AND deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by, late_entry, reminded_on, ext_ref, tags, void_reason, edited_by, settle_batch, added_seq, review_on, waived, photo_proofs, held, review_assignee, pending_on "
                         + "FROM claim WHERE id = ? AND sheet_id = ?")) {
             ps.setLong(1, claimId);
             ps.setString(2, sheet);
@@ -2897,7 +2898,7 @@ public final class ClaimController {
                 "SELECT id, person_id, amount, claim_date, note, status, claim_number, settled_due, opened_by, stated, stated_due, corrects, due_by, "
                         + "(SELECT k.claim_date FROM claim k WHERE k.sheet_id = claim.sheet_id AND k.person_id = claim.person_id "
                         + "AND k.claim_number = claim.corrects), deferred_until, "
-                        + "(deferred_until IS NOT NULL AND deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by, late_entry, reminded_on, ext_ref, tags, void_reason, edited_by, settle_batch, added_seq, review_on, waived, photo_proofs, held, review_assignee, pending_on "
+                        + "(deferred_until IS NOT NULL AND NOT stated AND deferred_until > (SELECT s.today FROM sheet s WHERE s.id = claim.sheet_id)), proofs, split_from, locked_by, late_entry, reminded_on, ext_ref, tags, void_reason, edited_by, settle_batch, added_seq, review_on, waived, photo_proofs, held, review_assignee, pending_on "
                         + "FROM claim WHERE sheet_id = ? ORDER BY list_order DESC, id DESC")) {
             ps.setString(1, sheet);
             Map<Long, List<String>> logs = logs(c, sheet, null);

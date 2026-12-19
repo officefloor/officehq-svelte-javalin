@@ -122,9 +122,10 @@ export function counts(c: Claim): boolean {
 }
 
 /** Whether a claim is deferred on the sheet's today: until today reaches its deferred-until date it
- *  counts in no total, is not overdue and cannot be settled; from that day on it is like any other. */
+ *  counts in no total, is not overdue and cannot be settled; from that day on it is like any other.
+ *  While a statement binds the claim its deferral does not take effect: it waits for the binding to end. */
 export function deferred(c: Claim, today: string): boolean {
-  return c.deferredUntil !== null && today < c.deferredUntil;
+  return c.deferredUntil !== null && !c.stated && today < c.deferredUntil;
 }
 
 /** A claim as typed: a blank date takes the sheet's today. */
