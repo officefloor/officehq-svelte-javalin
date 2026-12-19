@@ -1,0 +1,54 @@
+diff --git a/src/main/frontend/src/components/Header.svelte b/src/main/frontend/src/components/Header.svelte
+index cfb59325..bd7d0fd4 100644
+--- a/src/main/frontend/src/components/Header.svelte
++++ b/src/main/frontend/src/components/Header.svelte
+@@ -3,7 +3,7 @@
+   import { money, type ClaimStatus } from '../api/claims';
+   import { dueText } from '../api/rates';
+ 
+-  let { peopleCount, statuses, dueTotal, overdueTotal, mine, myCrewDue, myReviews }: {
++  let { peopleCount, statuses, dueTotal, overdueTotal, mine, myCrewDue, myReviews, watchedDue }: {
+     /** Everyone on the sheet, retired people included. */
+     peopleCount: number;
+     /** The claims per status, as the summary counts them. */
+@@ -19,6 +19,8 @@
+     myCrewDue: number | null;
+     /** The REVIEW claims assigned to the signed-in user. */
+     myReviews: number;
++    /** The due-totals of the people the signed-in user watches, added up, in cents. */
++    watchedDue: number;
+   } = $props();
+ </script>
+ 
+@@ -33,6 +35,7 @@
+   <span>My overdue <span data-testid="my-overdue-total">{fig(mine ? money(mine.overdue) : '')}</span></span>
+   <span>My crews due <span data-testid="my-crew-due-total">{fig(myCrewDue === null ? '' : money(myCrewDue))}</span></span>
+   <span>My reviews <span data-testid="my-reviews-count">{myReviews}</span></span>
++  <span>Watched due <span data-testid="watched-due-total">{fig(money(watchedDue))}</span></span>
+ </header>
+ 
+ <style>
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 4f7e6e3d..22d75724 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -218,6 +218,10 @@
+     return led.reduce((sum, c) => sum + crewDueCents(c, due), 0);
+   });
+ 
++  // The due-totals of the people the signed-in user watches, added up (n/a counts as none; 0 when
++  // watching no one).
++  let watchedDue = $derived(people.filter(watched).reduce((sum, p) => sum + (personDue(p) ?? 0), 0));
++
+   // The REVIEW claims on the sheet assigned to the signed-in user.
+   let myReviews = $derived(reviewsAssignedTo(people.flatMap((p) => p.claims), session.user));
+ 
+@@ -1149,7 +1153,7 @@
+   }
+ </script>
+ 
+-<Header peopleCount={people.length} {statuses} {dueTotal} overdueTotal={overdueAll.total} {mine} {myCrewDue} {myReviews} />
++<Header peopleCount={people.length} {statuses} {dueTotal} overdueTotal={overdueAll.total} {mine} {myCrewDue} {myReviews} {watchedDue} />
+ <Dashboard steward={myRole === 'steward'}
+   pending={statuses.find((s) => s.status === 'PENDING')?.count ?? 0}
+   review={statuses.find((s) => s.status === 'REVIEW')?.count ?? 0}
