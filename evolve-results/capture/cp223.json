@@ -1,0 +1,64 @@
+{
+  "checkpoint": 223,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp223_grade-retire",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A grade can be retired (a select and a button; GRADE_RETIRED grade=<grade>; a retired grade is\nrefused). People on a retired grade keep it (an edit leaving it as it was, with no from-date, is\nnot a choice of it), but it cannot be chosen for a new person or in an edit, by the form, the quick-add bar (the default grade falling back to A) or an import.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA grade can be retired (a select and a button; GRADE_RETIRED grade=<grade>; a retired grade is\nrefused). People on a retired grade keep it (an edit leaving it as it was, with no from-date, is\nnot a choice of it), but it cannot be chosen for a new person or in an edit, by the form, the quick-add bar (the default grade falling back to A) or an import.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "56ecbbfdc6f741ee04ffff828e0ec3d283eaa84c",
+  "reset_sha": "",
+  "preagent_sha": "452e100df59749d68fcca6d67ce1205e4a3f3f74",
+  "prev_sha": "452e100df59749d68fcca6d67ce1205e4a3f3f74",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.0013134000000001,
+    "input_tokens": 52,
+    "output_tokens": 12602,
+    "cache_read_tokens": 1299927,
+    "cache_creation_tokens": 61135,
+    "num_turns": 26,
+    "duration_ms": 285566,
+    "duration_api_ms": 145150,
+    "model": "claude-opus-5-5",
+    "session_id": "8716855d-ea4f-46c5-8e9e-36787db75778",
+    "stop_reason": "success",
+    "result_text": "Grades can now be retired, and `bin/e2e` passes all 4 acceptance tests.\n\n**What it does**\n- A new Grades panel lists A, B and C, each showing whether it is retired (yes/no). It has a select and a \"Retire grade\" button.\n- Retiring a grade writes `GRADE_RETIRED sheet=<id> by=<user> grade=<grade>` to the audit file. Retiring a grade that is already retired, or one that doesn't exist, is refused, shows the error and writes nothing.\n- Once a grade is retired, it can't be chosen when adding a person or editing one, including the inline grade select. Someone already on it can still be saved with it unchanged and no from-date. Giving it a from-date counts as choosing it, so that is refused.\n- Quick-add and an import line with a blank grade use the sheet's default grade. If that default is retired, they use A instead. An import line naming a retired grade is refused, unless it updates someone who already has that grade.\n\n**Changes**\n- New table `retired_grade` in `V121__retired_grade.sql`, kept per sheet.\n- New `GradeController.java` with `GET /api/sheets/{id}/grades` and `POST /api/sheets/{id}/grades/retire`.\n- The retired-grade checks are in `PersonController` (add, edit, import, bulk grade) and `ClaimController.quickAdd`. The fall-back to A is in `SettingsController.defaultGrade`.\n- Front end: `components/Grades.svelte` and `api/grades.ts`, added to `Home.svelte`.\n\n**Decisions you may want to revisit**\n- **No un-retire.** The request didn't ask for it, so a retired grade stays retired.\n- **The default-grade setting can still be set to a retired grade.** The test expects this to succeed, so new people just get A while that's the case.\n- **If A is retired too,** quick-add and blank-grade imports that would create a new person are refused.\n- **Bulk grade skips people rather than refusing the whole action.** With a retired grade, it leaves out anyone for whom it would be a new choice and reports only the people it actually changed. The test doesn't cover this.\n- **Cloning a sheet copies its retired grades.** The test doesn't cover this either.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.0013134000000001,
+        "num_turns": 26,
+        "duration_ms": 285566,
+        "duration_api_ms": 145150,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp223.agent.jsonl",
+  "agent_diff_file": "cp223.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
