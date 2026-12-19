@@ -239,7 +239,22 @@
   }
 
   // Retired people are listed only while "show retired" is on; their claims count in every total.
-  let shownPeople = $derived(session.showRetired ? people : people.filter((p) => p.retiredFrom === null));
+  let listedPeople = $derived(session.showRetired ? people : people.filter((p) => p.retiredFrom === null));
+
+  /** The listed people in the order the screen's sort asks for; equal keys keep list order
+   *  (the sort is stable). Names compare trimmed, ignoring case; a due-total of n/a goes last. */
+  let shownPeople = $derived.by(() => {
+    const by = session.sortBy;
+    if (by === 'added') return listedPeople;
+    const keyed = listedPeople.map((p) => ({ p, name: p.name.trim().toLowerCase(), grade: gradeToday(p), due: personDue(p) }));
+    keyed.sort((a, b) => {
+      if (by === 'name') return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
+      if (by === 'grade') return a.grade < b.grade ? -1 : a.grade > b.grade ? 1 : 0;
+      if (a.due === null || b.due === null) return (a.due === null ? 1 : 0) - (b.due === null ? 1 : 0);
+      return a.due - b.due;
+    });
+    return keyed.map((k) => k.p);
+  });
 
   /** The retire date typed on each person's row (blank for the sheet's today). */
   let retireDates = $state<Record<number, string>>({});
@@ -1054,6 +1069,16 @@
   <label>
     <input type="checkbox" data-testid="show-retired" bind:checked={session.showRetired} />
     Show retired
+  </label>
+
+  <label>
+    Sort by
+    <select data-testid="sort-by" bind:value={session.sortBy}>
+      <option value="added">added</option>
+      <option value="name">name</option>
+      <option value="grade">grade</option>
+      <option value="due-total">due-total</option>
+    </select>
   </label>
 
   {#if people.length === 0}

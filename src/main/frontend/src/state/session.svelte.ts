@@ -10,8 +10,13 @@
 //                   // it, with it as the sheet's today, and every change is refused; belongs to this
 //                   // signed-in user's screen, kept across sheet loads
 //   session.showRetired // whether retired people are listed; belongs to the screen, kept across sheet loads
+//   session.sortBy  // how the people list is ordered on screen: 'added' (list order), 'name', 'grade' or
+//                   // 'due-total'; belongs to this user's screen only, kept across sheet loads
 
-export const session = $state({ user: '', sheet: '', today: '', archived: false, lastSettleBatch: 0, asOf: '', showRetired: false });
+export type SortKey = 'added' | 'name' | 'grade' | 'due-total';
+
+export const session = $state<{ user: string; sheet: string; today: string; archived: boolean; lastSettleBatch: number;
+  asOf: string; showRetired: boolean; sortBy: SortKey }>({ user: '', sheet: '', today: '', archived: false, lastSettleBatch: 0, asOf: '', showRetired: false, sortBy: 'added' });
 
 export function signIn(name: string): void {
   session.user = name.trim();
