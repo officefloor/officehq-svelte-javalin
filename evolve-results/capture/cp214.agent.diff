@@ -1,0 +1,254 @@
+diff --git a/src/main/frontend/src/api/settings.ts b/src/main/frontend/src/api/settings.ts
+index 90c8da93..1b1696d5 100644
+--- a/src/main/frontend/src/api/settings.ts
++++ b/src/main/frontend/src/api/settings.ts
+@@ -79,6 +79,9 @@ export interface Settings {
+   /** A whole number of days, or null for none: a REVIEW claim whose review day plus them is before
+    *  the sheet's today is review-late. Not dated. */
+   reviewSla: number | null;
++  /** A whole number, or null for none: opening a claim is refused while its person already has
++   *  that many OPEN or PENDING claims. Not dated. */
++  maxOpen: number | null;
+   /** Whole numbers, or null for none: while both are set each person shows a score band (see
+    *  bandOf). Not dated. */
+   scoreMid: number | null;
+@@ -181,6 +184,8 @@ export interface SettingsChange {
+   escalateAfter?: string;
+   /** The review SLA, a whole number of days; blank: none. Not dated. */
+   reviewSla?: string;
++  /** The maximum of OPEN and PENDING claims per person, a whole number; blank: none. Not dated. */
++  maxOpen?: string;
+   /** The score thresholds, whole numbers (may be negative); blank: none. Not dated. */
+   scoreMid?: string;
+   scoreHigh?: string;
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index 54acd706..d72f5e9f 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -14,7 +14,7 @@
+   const sheet = session.sheet;
+   parentSheet.id = null; // until this sheet's settings are read
+ 
+-  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, floorDated: [], latePctDated: [], proofThreshold: null, noteThreshold: null, reviewThreshold: null, permissions: {}, graceDays: null, escalateAfter: null, reviewSla: null, scoreMid: null, scoreHigh: null, scoreLog: null, proofKinds: '', defaultGrade: null, entryDate: null, gradeGrace: {}, gradeProofThreshold: {}, pot: null, parent: null, fiscalStartMonth: 1, alertThreshold: null, rounding: null, roundingDated: [], gradeClerkLimit: {} });
++  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, floorDated: [], latePctDated: [], proofThreshold: null, noteThreshold: null, reviewThreshold: null, permissions: {}, graceDays: null, escalateAfter: null, reviewSla: null, maxOpen: null, scoreMid: null, scoreHigh: null, scoreLog: null, proofKinds: '', defaultGrade: null, entryDate: null, gradeGrace: {}, gradeProofThreshold: {}, pot: null, parent: null, fiscalStartMonth: 1, alertThreshold: null, rounding: null, roundingDated: [], gradeClerkLimit: {} });
+ 
+   /** The settings that are dated, by the key of their fields; each is saved from its from-date. */
+   type DatedKey = 'clerk-limit' | 'clerk-limit-A' | 'clerk-limit-B' | 'clerk-limit-C' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'grace-A' | 'grace-B' | 'grace-C' | 'late-pct' | 'cap' | 'proof-threshold' | 'proof-threshold-A' | 'proof-threshold-B' | 'proof-threshold-C' | 'note-threshold' | 'review-threshold' | 'rounding';
+@@ -61,6 +61,8 @@
+   let escalateAfterTyped = $state(false);
+   let reviewSlaValue = $state('');
+   let reviewSlaTyped = $state(false);
++  let maxOpenValue = $state('');
++  let maxOpenTyped = $state(false);
+   let scoreMidValue = $state('');
+   let scoreMidTyped = $state(false);
+   let scoreHighValue = $state('');
+@@ -138,6 +140,8 @@
+     escalateAfterTyped = false;
+     reviewSlaValue = s.reviewSla === null ? '' : String(s.reviewSla);
+     reviewSlaTyped = false;
++    maxOpenValue = s.maxOpen === null ? '' : String(s.maxOpen);
++    maxOpenTyped = false;
+     scoreMidValue = s.scoreMid === null ? '' : String(s.scoreMid);
+     scoreMidTyped = false;
+     scoreHighValue = s.scoreHigh === null ? '' : String(s.scoreHigh);
+@@ -252,6 +256,7 @@
+     if (graceDaysTyped) change.graceDays = graceDaysValue.trim();
+     if (escalateAfterTyped) change.escalateAfter = escalateAfterValue.trim();
+     if (reviewSlaTyped) change.reviewSla = reviewSlaValue.trim();
++    if (maxOpenTyped) change.maxOpen = maxOpenValue.trim();
+     if (scoreMidTyped) change.scoreMid = scoreMidValue.trim();
+     if (scoreHighTyped) change.scoreHigh = scoreHighValue.trim();
+     if (scoreLogTyped) change.scoreLog = scoreLogValue.trim();
+@@ -364,6 +369,10 @@
+       settingsError = 'Type the review SLA as a whole number of days, 0 or more, or leave it blank for none.';
+       return;
+     }
++    if (change.maxOpen && !DAYS.test(change.maxOpen)) {
++      settingsError = 'Type the maximum of open claims as a whole number, 0 or more, or leave it blank for none.';
++      return;
++    }
+     if ((change.scoreMid && !WHOLE.test(change.scoreMid)) || (change.scoreHigh && !WHOLE.test(change.scoreHigh))) {
+       settingsError = 'Type each score threshold as a whole number, or leave it blank for none.';
+       return;
+@@ -587,6 +596,11 @@
+       Review SLA: a claim still in review more than this many days after it went to review is review-late (blank: none)
+       <input data-testid="setting-review-sla" inputmode="numeric" bind:value={reviewSlaValue} onfocus={() => (reviewSlaTyped = true)} oninput={() => (reviewSlaTyped = true)} />
+     </label>
++    <p>Maximum open claims per person (blank: none): <span data-testid="setting-max-open-current">{settings.maxOpen ?? ''}</span></p>
++    <label>
++      Maximum open claims: opening a claim is refused while its person already has this many OPEN or PENDING claims (blank: none)
++      <input data-testid="setting-max-open" inputmode="numeric" bind:value={maxOpenValue} onfocus={() => (maxOpenTyped = true)} oninput={() => (maxOpenTyped = true)} />
++    </label>
+     <p>Mid score threshold (blank: none): <span data-testid="setting-score-mid-current">{settings.scoreMid ?? ''}</span></p>
+     <label>
+       Mid score threshold: while both thresholds are set, a person whose score is at or above this is MID (blank: none)
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index 4ad04fbb..e1703b91 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -913,6 +913,9 @@ public final class ClaimController {
+             // A period may cap the person's OPEN and PENDING claims due by a day in it.
+             PeriodController.requireUnderCap(c, sheet, was.personId(), claimId, LocalDate.parse(was.dueBy()));
+         }
++        if (opening && t.from().contains(was.status())) {
++            requireUnderMaxOpen(c, sheet, was.personId(), claimId);
++        }
+         if (settling && !approving && requireClaim(c, sheet, claimId).deferred()) {
+             throw new ConflictResponse("a deferred claim cannot be settled until its deferred-until date");
+         }
+@@ -1890,6 +1893,36 @@ public final class ClaimController {
+      * Takes a status change on each selected claim in list order, each its own change under the
+      * sheet's rollup lock; answers how many went through and how many were refused.
+      */
++    /**
++     * Refuses (409) opening a claim while its person already has the sheet's maximum of OPEN or
++     * PENDING claims (other than this one); no maximum, no refusal. The person's row is locked until
++     * the commit, so two opens at once cannot both pass the count.
++     */
++    static void requireUnderMaxOpen(Connection c, String sheet, long personId, long claimId) throws SQLException {
++        Integer max = SettingsController.maxOpen(c, sheet);
++        if (max == null) {
++            return;
++        }
++        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
++            ps.setLong(1, personId);
++            ps.setString(2, sheet);
++            ps.executeQuery().close();
++        }
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT COUNT(*) FROM claim WHERE sheet_id = ? AND person_id = ? AND id <> ?"
++                        + " AND status IN ('OPEN', 'PENDING')")) {
++            ps.setString(1, sheet);
++            ps.setLong(2, personId);
++            ps.setLong(3, claimId);
++            try (ResultSet rs = ps.executeQuery()) {
++                rs.next();
++                if (rs.getInt(1) >= max) {
++                    throw new ConflictResponse("this person already has " + max + " open claims, the sheet's maximum");
++                }
++            }
++        }
++    }
++
+     private static int[] bulk(Context ctx, Transition t) throws SQLException {
+         BulkBody body = ctx.bodyAsClass(BulkBody.class);
+         List<Long> selected = body == null || body.claimIds() == null ? List.of() : body.claimIds();
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 501d1d05..e5479840 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -71,6 +71,10 @@ import java.util.regex.Pattern;
+  * whose review day (the sheet's today when it went to REVIEW) plus it is before the sheet's today is
+  * review-late.
+  *
++ * The maximum open claims (max-open; a whole number, 0 or more; none when blank; not dated):
++ * opening a claim (alone, by the bulk button or by a paste) is refused while its person already has
++ * that many OPEN or PENDING claims (see ClaimController#requireUnderMaxOpen).
++ *
+  * The score thresholds (score-mid and score-high; whole numbers, may be negative; none when blank;
+  * not dated): while both are set each person shows a band — HIGH when their score is at or above the
+  * high threshold, MID when at or above the mid one, else LOW.
+@@ -133,7 +137,8 @@ public final class SettingsController {
+             Map<String, Integer> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent,
+             int fiscalStartMonth, String alertThreshold, String rounding, List<DatedValue> roundingDated, String reviewThreshold,
+             Integer escalateAfter, Integer reviewSla, String proofKinds, String defaultGrade,
+-            Map<String, String> gradeClerkLimit, Integer scoreMid, Integer scoreHigh, String scoreLog) {
++            Map<String, String> gradeClerkLimit, Integer scoreMid, Integer scoreHigh, String scoreLog,
++            Integer maxOpen) {
+     }
+ 
+     /** The request body of a role set. */
+@@ -157,7 +162,8 @@ public final class SettingsController {
+             String parent, String fiscalStartMonth, String alertThreshold, String rounding, String roundingFrom,
+             String reviewThreshold, String reviewThresholdFrom, String escalateAfter, String reviewSla,
+             String proofKinds, String defaultGrade, Map<String, String> gradeClerkLimit,
+-            Map<String, String> gradeClerkLimitFrom, String scoreMid, String scoreHigh, String scoreLog) {
++            Map<String, String> gradeClerkLimitFrom, String scoreMid, String scoreHigh, String scoreLog,
++            String maxOpen) {
+     }
+ 
+     /** GET /api/sheets/{id}/settings — the sheet's roles and clerk limit. */
+@@ -223,7 +229,7 @@ public final class SettingsController {
+         String sheet = SheetController.sheetId(ctx);
+         SettingsBody body = ctx.bodyAsClass(SettingsBody.class);
+         if (body == null) {
+-            body = new SettingsBody(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
++            body = new SettingsBody(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+         }
+         // The dated settings to record, in the order they are audited: key, value as stored, typed from-date.
+         List<String[]> dated = new ArrayList<>();
+@@ -367,6 +373,7 @@ public final class SettingsController {
+         }
+         scoreThreshold(body.scoreMid(), "mid"); // refuses a threshold that is not a whole number before anything is written
+         scoreThreshold(body.scoreHigh(), "high");
++        maxOpenOf(body.maxOpen()); // refuses a maximum that is not a whole number before anything is written
+         scoreLogOf(body.scoreLog()); // refuses anything but on or blank before anything is written
+         boolean setFiscalStart = body.fiscalStartMonth() != null;
+         int fiscalStart = 1;
+@@ -587,6 +594,9 @@ public final class SettingsController {
+                 if (body.scoreHigh() != null) {
+                     saveScoreThreshold(c, user, sheet, "score_high", "score-high", scoreThreshold(body.scoreHigh(), "high"));
+                 }
++                if (body.maxOpen() != null) {
++                    saveScoreThreshold(c, user, sheet, "max_open", "max-open", maxOpenOf(body.maxOpen()));
++                }
+                 if (body.scoreLog() != null) {
+                     boolean on = scoreLogOf(body.scoreLog());
+                     try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET score_log = ? WHERE id = ?")) {
+@@ -891,6 +901,22 @@ public final class SettingsController {
+         return Integer.parseInt(raw.trim());
+     }
+ 
++    /** A typed maximum of open claims: null when blank. Refuses (400) anything but a whole number, 0 or more. */
++    private static Integer maxOpenOf(String raw) {
++        if (raw == null || raw.trim().isEmpty()) {
++            return null;
++        }
++        if (!DAYS.matcher(raw.trim()).matches()) {
++            throw new BadRequestResponse("the maximum of open claims must be a whole number, 0 or more, or blank");
++        }
++        return Integer.parseInt(raw.trim());
++    }
++
++    /** The sheet's maximum of OPEN and PENDING claims per person as saved; null when there is none. */
++    static Integer maxOpen(Connection c, String sheet) throws SQLException {
++        return scoreThreshold(c, sheet, "max_open");
++    }
++
+     /** A typed score log switch: true for on, false when blank. Refuses (400) any other. */
+     private static boolean scoreLogOf(String raw) {
+         if (raw == null || raw.trim().isEmpty()) {
+@@ -1304,7 +1330,7 @@ public final class SettingsController {
+                 reviewThreshold == null ? null : reviewThreshold.toPlainString(), escalateAfter(c, sheet),
+                 reviewSla(c, sheet), String.join(",", proofKinds(c, sheet)), recordedDefaultGrade(c, sheet),
+                 gradeClerkLimit(c, sheet), scoreThreshold(c, sheet, "score_mid"), scoreThreshold(c, sheet, "score_high"),
+-                scoreLog(c, sheet) ? "on" : null);
++                scoreLog(c, sheet) ? "on" : null, maxOpen(c, sheet));
+     }
+ 
+     /** The kinds a proof may have; a proof added with none chosen is a receipt. */
+diff --git a/src/main/java/net/officefloor/hq/app/SheetCloneController.java b/src/main/java/net/officefloor/hq/app/SheetCloneController.java
+index a53cf6b4..a74a9321 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetCloneController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetCloneController.java
+@@ -100,9 +100,9 @@ public final class SheetCloneController {
+     private static void copy(Connection c, String from, String to, String user) throws SQLException {
+         try (PreparedStatement ps = c.prepareStatement(
+                 "INSERT INTO sheet (id, created_by, today, policy_date, period_numbering_from, grace_days, "
+-                        + "entry_date, settle_batch, pot, fiscal_start_month, alert_threshold, escalate_after, review_sla, score_mid, score_high, score_log, cloned_from) "
++                        + "entry_date, settle_batch, pot, fiscal_start_month, alert_threshold, escalate_after, review_sla, max_open, score_mid, score_high, score_log, cloned_from) "
+                         + "SELECT ?, ?, today, policy_date, period_numbering_from, grace_days, entry_date, "
+-                        + "settle_batch, pot, fiscal_start_month, alert_threshold, escalate_after, review_sla, score_mid, score_high, score_log, ? FROM sheet WHERE id = ?")) {
++                        + "settle_batch, pot, fiscal_start_month, alert_threshold, escalate_after, review_sla, max_open, score_mid, score_high, score_log, ? FROM sheet WHERE id = ?")) {
+             ps.setString(1, to);
+             ps.setString(2, user);
+             ps.setString(3, from);
+diff --git a/src/main/resources/db/migration/V115__sheet_max_open.sql b/src/main/resources/db/migration/V115__sheet_max_open.sql
+new file mode 100644
+index 00000000..d13ef504
+--- /dev/null
++++ b/src/main/resources/db/migration/V115__sheet_max_open.sql
+@@ -0,0 +1,2 @@
++-- The sheet's maximum of OPEN and PENDING claims per person: a whole number; NULL for none. Not dated.
++ALTER TABLE sheet ADD COLUMN max_open INT;
