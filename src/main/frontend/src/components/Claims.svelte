@@ -8,6 +8,7 @@
   import { claimFromTemplate } from '../api/templates';
   import { selection, select } from '../state/selection.svelte';
   import { HttpError } from '../api/http';
+  import { getClaimTimeline } from '../api/audit';
   import {
     AMOUNT, CLAIM_AMOUNT, addClaim, deferClaim, remindClaim, deferred, dueBy, overdue, changeClaimStatus, redateClaim, resettleClaim, splitClaim, addClaimProof, addClaimComment, addClaimLine, updateClaim, lockClaim, unlockClaim, lockedBy, refTaken, tagList, type Claim, type ClaimAction,
   } from '../api/claims';
@@ -230,6 +231,19 @@
   }
 
   /** The comment typed on each claim, by claim id. */
+  /** The audit lines shown for each claim whose timeline was asked for, by claim id. */
+  let timelines = $state<Record<number, string[]>>({});
+
+  async function showTimeline(c: Claim): Promise<void> {
+    if (actionError?.id === c.id) actionError = null;
+    delete timelines[c.id];
+    try {
+      timelines[c.id] = await getClaimTimeline(session.sheet, c.id);
+    } catch {
+      actionError = { id: c.id, message: 'Could not read the claim\'s timeline.' };
+    }
+  }
+
   let commentTexts = $state<Record<number, string>>({});
 
   // The server refuses a blank comment, and a comment by a viewer, on an archived sheet or in the
@@ -778,6 +792,12 @@
         <input data-testid="claim-comment-text" aria-label="Comment" placeholder="Comment"
           bind:value={() => commentTexts[c.id] ?? '', (v) => { commentTexts[c.id] = v; if (actionError?.id === c.id) actionError = null; }} />
         <button type="button" data-testid="claim-comment-add" onclick={() => addComment(c)}>Comment</button>
+        <button type="button" data-testid="claim-timeline" onclick={() => showTimeline(c)}>Timeline</button>
+        {#if timelines[c.id]}
+          <ol data-testid="claim-timeline-lines" aria-label="Timeline">
+            {#each timelines[c.id] as line, i (i)}<li data-testid="claim-timeline-line">{line}</li>{/each}
+          </ol>
+        {/if}
         {#if actionError?.id === c.id}<p data-testid="claim-error" role="alert">{actionError.message}</p>{/if}
       </li>
     {/each}

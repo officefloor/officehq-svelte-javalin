@@ -79,6 +79,80 @@ public final class AuditController {
         return out;
     }
 
+    /** Any key=value field; its value runs up to the next " key=" field or the line's end. */
+    private static final Pattern FIELD =
+            Pattern.compile(" ([A-Za-z][A-Za-z0-9_-]*)=(.*?)(?= [A-Za-z][A-Za-z0-9_-]*=|$)");
+
+    /**
+     * GET /api/sheets/{id}/claims/{claimId}/timeline — the sheet's audit lines about the claim, newest
+     * first, as the file holds them: for a numbered claim the lines carrying number=&lt;its number&gt;;
+     * for a claim with no number the lines carrying no number that name its person, amount and date
+     * together.
+     */
+    public static void timeline(Context ctx) throws SQLException {
+        SheetController.user(ctx);
+        String sheet = SheetController.sheetId(ctx);
+        long claimId;
+        try {
+            claimId = Long.parseLong(ctx.pathParam("claimId"));
+        } catch (NumberFormatException e) {
+            throw new io.javalin.http.NotFoundResponse("no such claim");
+        }
+        String number;
+        String person;
+        String amount;
+        String date;
+        try (Connection c = Database.dataSource().getConnection();
+                PreparedStatement ps = c.prepareStatement(
+                        "SELECT cl.claim_number, p.name, cl.amount, cl.claim_date FROM claim cl "
+                                + "JOIN person p ON p.id = cl.person_id WHERE cl.id = ? AND cl.sheet_id = ?")) {
+            ps.setLong(1, claimId);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new io.javalin.http.NotFoundResponse("no such claim");
+                }
+                number = rs.getString(1);
+                person = key(rs.getString(2));
+                amount = rs.getBigDecimal(3).setScale(2).toPlainString();
+                date = rs.getDate(4).toLocalDate().toString();
+            }
+        }
+        String mark = " sheet=" + sheet + " ";
+        List<String> out = new ArrayList<>();
+        for (String line : Audit.lines()) {
+            if (!(line + " ").contains(mark)) {
+                continue;
+            }
+            java.util.Map<String, List<String>> fields = fields(line);
+            List<String> numbers = fields.getOrDefault("number", List.of());
+            boolean about;
+            if (number != null) {
+                about = numbers.contains(number);
+            } else {
+                about = numbers.isEmpty()
+                        && fields.getOrDefault("person", List.of()).stream().anyMatch(v -> key(v).equals(person))
+                        && fields.getOrDefault("amount", List.of()).contains(amount)
+                        && fields.getOrDefault("date", List.of()).contains(date);
+            }
+            if (about) {
+                out.add(line);
+            }
+        }
+        Collections.reverse(out);
+        ctx.json(out);
+    }
+
+    /** The line's fields: each key with its values, in order. */
+    private static java.util.Map<String, List<String>> fields(String line) {
+        java.util.Map<String, List<String>> out = new java.util.HashMap<>();
+        Matcher m = FIELD.matcher(line);
+        while (m.find()) {
+            out.computeIfAbsent(m.group(1), k -> new ArrayList<>()).add(m.group(2));
+        }
+        return out;
+    }
+
     /** The name and origin sheet of each person of the name on the sheet who was brought there by a transfer. */
     private static List<String[]> origins(String sheet, String name) throws SQLException {
         List<String[]> out = new ArrayList<>();
