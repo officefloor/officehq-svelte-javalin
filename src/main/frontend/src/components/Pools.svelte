@@ -3,6 +3,7 @@
   import { HttpError } from '../api/http';
   import { SHARE, addPool, addPoolMember, allCuts, getPools, memberKey, totalHundredths, type Pool, type PoolMember } from '../api/pools';
   import { holdCovers, type Person } from '../api/people';
+  import { downloadCsv } from '../lib/csv';
 
   let { people, pools = $bindable([]) }: { people: Person[]; pools?: Pool[] } = $props();
 
@@ -55,6 +56,19 @@
 
   function total(p: Pool): number {
     return totalHundredths(p.members, { retired, held, today: session.today });
+  }
+
+  /** Download the pools as a CSV file: pools in the order added, each one's members in the order
+   *  added, a pool member as pool:<name>, the cut as its row shows it (empty when none). */
+  function exportPools(): void {
+    const lines = [['pool', 'member', 'share', 'cut'],
+      ...pools.flatMap((pool) => pool.members.map((m) => [
+        pool.name,
+        m.poolId !== null ? `pool:${m.name}` : memberName(m),
+        m.share,
+        poolCuts.get(pool.id)?.get(memberKey(m)) ?? '',
+      ]))];
+    downloadCsv(lines, `pools-${sheet}.csv`);
   }
 
   async function submit(event: SubmitEvent): Promise<void> {
@@ -178,6 +192,7 @@
       </li>
     {/each}
   </ul>
+  <button type="button" data-testid="export-pools" onclick={exportPools}>Export pools CSV</button>
   <form data-testid="pool-form" onsubmit={submit} oninput={() => (formError = '')}>
     <label>
       Pool name

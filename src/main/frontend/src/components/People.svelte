@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { downloadCsv } from '../lib/csv';
   import { session } from '../state/session.svelte';
   import { HttpError } from '../api/http';
   import { GRADES, addAlias, bulkGrade, bulkRetire, gradeOn, isActive, addPatron, addPerson, importPeople, cancelStatement, holdCovers, holdPerson, liveClaims, listPeople, mergePerson, movePerson, personTags, transferPerson, patronShares, shareOf, quickAdd, retirePerson, unretirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
@@ -451,17 +452,11 @@
     }
   }
 
-  /** A CSV value: wrapped in double quotes, inner quotes doubled, when it holds a comma, a quote
-   *  or a line break. */
-  function csvValue(v: string): string {
-    return /[",\r\n]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v;
-  }
-
   /** Download everyone on the sheet, retired people included, in list order, as a CSV file. */
   function exportPeople(): void {
     const lines = [['name', 'grade', 'retired-from', 'due-total'],
       ...people.map((p) => [p.name, gradeToday(p), p.retiredFrom ?? '', dueText(personDue(p))])];
-    download(lines, `people-${sheet}.csv`);
+    downloadCsv(lines, `people-${sheet}.csv`);
   }
 
   /** Download every claim on the sheet as a CSV file: people in list order, retired people
@@ -473,18 +468,7 @@
         dueText(claimDueCents(c, rates, p.grades, floor.dated, lateTerms)), c.status,
         periodOf(periods, c.dueBy)?.name ?? '',
       ]))];
-    download(lines, `claims-${sheet}.csv`);
-  }
-
-  /** Download rows as a CSV file, each line ended by a line feed. */
-  function download(lines: string[][], filename: string): void {
-    const csv = lines.map((l) => l.map(csvValue).join(',') + '\n').join('');
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    downloadCsv(lines, `claims-${sheet}.csv`);
   }
 
   let editingId = $state<number | null>(null);
