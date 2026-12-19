@@ -4,7 +4,7 @@
   import { downloadCsv } from '../lib/csv';
   import { session } from '../state/session.svelte';
   import { HttpError } from '../api/http';
-  import { GRADES, addAlias, bulkGrade, bulkRetire, gradeOn, nameWithGrade, isActive, addPatron, addPerson, importPeople, cancelStatement, flagPerson, flagShown, holdCovers, holdPerson, liveClaims, claimedClaims, listPeople, mergePerson, movePerson, personTags, transferPerson, undoTransfer, patronShares, shareOf, quickAdd, retirePerson, unretirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
+  import { GRADES, addAlias, bulkGrade, bulkRetire, gradeOn, nameWithGrade, isActive, addPatron, addPerson, importPeople, cancelStatement, flagPerson, setPersonApprover, flagShown, holdCovers, holdPerson, liveClaims, claimedClaims, listPeople, mergePerson, movePerson, personTags, transferPerson, undoTransfer, patronShares, shareOf, quickAdd, retirePerson, unretirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
   import { AMOUNT, reviewLate, bulkOpen, bulkReassign, bulkRedate, bulkSettle, bulkVoid, cents, listTags, pasteClaims, claimedCents, money, statusCounts, tagList, type BulkOpened, type BulkReassigned, type BulkRedated, type BulkSettled, type BulkVoided, type Claim } from '../api/claims';
   import { selection } from '../state/selection.svelte';
   import { voidReasons } from '../state/voidReasons.svelte';
@@ -445,6 +445,21 @@
     } catch (e) {
       rowError = { id: p.id, message: e instanceof HttpError && e.status === 403
         ? 'Only a steward can flag a person.' : 'Could not flag this person.' };
+    }
+  }
+
+  /** The approver typed on each person's row. */
+  let approverInputs = $state<Record<number, string>>({});
+
+  async function saveApprover(p: Person): Promise<void> {
+    rowError = null;
+    patronError = null;
+    try {
+      const saved = await setPersonApprover(sheet, p.id, (approverInputs[p.id] ?? '').trim());
+      people = people.map((x) => (x.id === saved.id ? saved : x));
+      approverInputs[p.id] = '';
+    } catch {
+      rowError = { id: p.id, message: 'Could not set the approver.' };
     }
   }
 
@@ -1381,6 +1396,13 @@
             <input type="date" data-testid="person-hold-to" bind:value={holdTos[p.id]}
               oninput={() => { if (rowError?.id === p.id) rowError = null; }} />
           </label>
+          <span>approver <span data-testid="person-approver">{p.approver ?? ''}</span></span>
+          <label>
+            Approver
+            <input data-testid="person-approver-input" bind:value={approverInputs[p.id]}
+              oninput={() => { if (rowError?.id === p.id) rowError = null; }} />
+          </label>
+          <button type="button" data-testid="person-approver-save" onclick={() => saveApprover(p)}>Set approver</button>
           <span>flag <span data-testid="person-flag-shown">{flagShown(p, session.today)}</span></span>
           <label>
             Flag reason

@@ -93,6 +93,8 @@ export interface Person {
   flagReason: string | null;
   /** The last day (YYYY-MM-DD) the flag is in force, or null when never flagged. */
   flagUntil: string | null;
+  /** The user name who may approve or reject the person's PENDING claims as a steward may; null for none. */
+  approver: string | null;
 }
 
 /** The person's flag reason while it is in force on a day (on or before its until date); '' otherwise. */
@@ -267,6 +269,11 @@ export function undoTransfer(sheet: string, id: number): Promise<Person[]> {
  *  person as it now is. Refused (403) for anyone but a steward, (400) for a blank reason. */
 export function flagPerson(sheet: string, id: number, reason: string, until: string): Promise<Person> {
   return postJson<Person>(`${base(sheet)}/${id}/flag`, { reason, until });
+}
+
+/** Set the person's approver (blank: none). */
+export function setPersonApprover(sheet: string, id: number, user: string): Promise<Person> {
+  return postJson<Person>(`${base(sheet)}/${id}/approver`, { user });
 }
 
 /** Start (true) or stop (false) watching a person as the signed-in user. */

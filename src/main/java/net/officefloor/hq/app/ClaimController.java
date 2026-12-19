@@ -847,8 +847,9 @@ public final class ClaimController {
         boolean approving = t.event().equals("CLAIM_APPROVED");
         boolean rejecting = t.event().equals("CLAIM_REJECTED");
         if ((approving || rejecting)
-                && !SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
-            throw new ForbiddenResponse("only a steward can approve or reject a pending claim");
+                && !SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))
+                && !PersonController.isApprover(c, sheet, requireClaim(c, sheet, claimId).personId(), user)) {
+            throw new ForbiddenResponse("only a steward or the person's approver can approve or reject a pending claim");
         }
         boolean reviewing = t.event().equals("CLAIM_REVIEWED");
         if (reviewing && !SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
