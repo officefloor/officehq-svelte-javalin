@@ -305,6 +305,33 @@
     }
   }
 
+  /** The grade chosen in each person's row select; unset shows the grade in force today. */
+  let inlineGrades = $state<Record<number, Grade>>({});
+
+  /** Saves the row's chosen grade from the sheet's today, as the person form would with only the
+   *  grade changed and a blank from-date. */
+  async function saveInlineGrade(p: Person): Promise<void> {
+    rowError = null;
+    patronError = null;
+    const chosen = inlineGrades[p.id] ?? gradeToday(p);
+    try {
+      const saved = await updatePerson(sheet, p.id, p.version, {
+        name: p.name, grade: chosen, terms: p.terms === null ? '' : String(p.terms),
+        contact: p.contact ?? '', tags: personTags(p).join(', '), gradeFrom: '',
+      });
+      people = people.map((x) => (x.id === saved.id ? saved : x));
+      delete inlineGrades[p.id];
+    } catch (e) {
+      if (e instanceof HttpError && e.status === 412 && e.body) {
+        const current = e.body as Person;
+        people = people.map((x) => (x.id === current.id ? current : x));
+        rowError = { id: p.id, message: 'Someone else has saved this person since; these are the values now.' };
+        return;
+      }
+      rowError = { id: p.id, message: 'Could not save this person\'s grade.' };
+    }
+  }
+
   /** The alias typed on each person's row. */
   let aliasInputs = $state<Record<number, string>>({});
 
@@ -1078,6 +1105,12 @@
             checked={selectedPeople.includes(p.id)} onchange={(e) => selectPerson(p.id, e.currentTarget.checked)} />
           <span data-testid="person-name" style="white-space: pre">{p.name}</span>
           <span data-testid="person-grade">{gradeToday(p)}</span>
+          <select data-testid="person-inline-grade" aria-label="Grade of {p.name}"
+            value={inlineGrades[p.id] ?? gradeToday(p)}
+            onchange={(e) => { inlineGrades[p.id] = e.currentTarget.value as Grade; if (rowError?.id === p.id) rowError = null; }}>
+            {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
+          </select>
+          <button type="button" data-testid="person-inline-grade-save" onclick={() => saveInlineGrade(p)}>Save grade</button>
           <button type="button" data-testid="person-move-up" aria-label="Move {p.name} up" onclick={() => move(p, 'up')}>↑</button>
           <button type="button" data-testid="person-move-down" aria-label="Move {p.name} down" onclick={() => move(p, 'down')}>↓</button>
           <span>clashing <span data-testid="person-clashing">{p.clashing ? 'yes' : 'no'}</span></span>
