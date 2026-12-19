@@ -191,7 +191,8 @@ public final class StatementController {
     }
 
     /**
-     * POST /api/sheets/{id}/people/{personId}/statement/cancel — cancel the person's last statement;
+     * POST /api/sheets/{id}/people/{personId}/statement/cancel — cancel the person's last statement
+     * (highest seq, then highest id);
      * answers the person. Only a steward may (403); a person with no statement is refused (409). The
      * claims it bound are live again: a figure a statement before it bound is not restored.
      */
@@ -221,7 +222,7 @@ public final class StatementController {
                 BigDecimal dueTotal;
                 try (PreparedStatement ps = c.prepareStatement(
                         "SELECT id, due_total FROM statement WHERE sheet_id = ? AND person_id = ? "
-                                + "ORDER BY id DESC LIMIT 1")) {
+                                + "ORDER BY seq DESC, id DESC LIMIT 1")) {
                     ps.setString(1, sheet);
                     ps.setLong(2, personId);
                     try (ResultSet rs = ps.executeQuery()) {
@@ -256,16 +257,22 @@ public final class StatementController {
         }
     }
 
-    /** Each person's statement summary on the sheet, by person id; a person with none is absent. */
+    /**
+     * Each person's statement summary on the sheet, by person id; a person with none is absent. Their
+     * last statement is the one with the highest seq, then the highest id.
+     */
     static Map<Long, Summary> summaries(Connection c, String sheet) throws SQLException {
         Map<Long, Summary> out = new HashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT s.person_id, n.cnt, s.due_total, s.statement_date FROM statement s "
-                        + "JOIN (SELECT person_id, COUNT(*) cnt, MAX(id) last_id FROM statement WHERE sheet_id = ? "
-                        + "GROUP BY person_id) n ON n.last_id = s.id")) {
+                "SELECT s.person_id, COUNT(*) OVER (PARTITION BY s.person_id) cnt, s.due_total, s.statement_date, "
+                        + "ROW_NUMBER() OVER (PARTITION BY s.person_id ORDER BY s.seq DESC, s.id DESC) rn "
+                        + "FROM statement s WHERE s.sheet_id = ?")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
+                    if (rs.getLong(5) != 1) {
+                        continue;
+                    }
                     BigDecimal due = rs.getBigDecimal(3);
                     out.put(rs.getLong(1), new Summary(rs.getLong(2),
                             due == null ? "n/a" : due.setScale(2).toPlainString(),

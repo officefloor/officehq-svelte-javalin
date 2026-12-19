@@ -1294,11 +1294,13 @@ public final class PersonController {
     /**
      * POST /api/sheets/{id}/people/{personId}/merge — a steward merges a person into another. The merged
      * person's claims move to the other (numbers and dates kept, listed after the other's claims in the
-     * order they were added, each losing any figure a statement bound); their name and aliases become
+     * order they were added, each keeping any figure a statement bound it to); their name and aliases become
      * aliases of the other; their patrons are added to the other's (not the other themselves, no
      * repeats), anyone naming them as patron names the other instead (no repeats), and their pool
      * memberships move to the other (shares added when the other is already a member). Their
-     * statements, holds, watchers and contact are dropped, and they leave the sheet. Refused, writing
+     * statements move to the other, whose statement count becomes their own plus the merged person's;
+     * the other's last statement stays theirs (or, having none, becomes the merged person's last). Their
+     * holds, watchers and contact are dropped, and they leave the sheet. Refused, writing
      * nothing: by anyone but a steward (403); the same person (400); either of them retired (422); pool
      * shares that would add up to more than 100 (409). Answers everyone on the sheet as they now are.
      */
@@ -1334,8 +1336,8 @@ public final class PersonController {
                 movePools(c, sheet, fromId, intoId);
                 PlanController.movePlans(c, sheet, fromId, intoId);
                 movePeriodTotals(c, fromId, intoId);
+                moveStatements(c, sheet, fromId, intoId);
                 for (String sql : List.of(
-                        "DELETE FROM statement WHERE sheet_id = ? AND person_id = ?",
                         "DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?",
                 "DELETE FROM person_retirement WHERE sheet_id = ? AND person_id = ?",
                         "DELETE FROM person_watch WHERE sheet_id = ? AND person_id = ?",
@@ -1376,8 +1378,8 @@ public final class PersonController {
      * its from-date), their terms, contact and aliases, and their claims with their status, dates,
      * notes, tags, frozen figures, logs and comments; each claim that had a number takes the other
      * sheet's next number, in the order the claims were opened (by the sheet's today when each was
-     * opened, then by the order they were added). Figures a statement bound are lost, statements are
-     * not carried, nor references. The person leaves this sheet entirely: patron links (either way),
+     * opened, then by the order they were added). Figures a statement bound are kept, and their
+     * statements are carried (in order); references are not. The person leaves this sheet entirely: patron links (either way),
      * pool memberships, holds, watches and closed-period figures are dropped. Refused, writing
      * nothing: by anyone but a steward (403); this sheet's own id or none (400); a retired person
      * (422); an archived other sheet (409); a contact already on the other sheet (409). When their name
@@ -1526,14 +1528,15 @@ public final class PersonController {
 
     /**
      * Merges the person who just arrived on the sheet into the one already there of the same name or
-     * alias, exactly as a merge does: their claims after the other's (each losing any bound figure),
-     * their aliases and name joined to the other's; they arrive with no statements, holds, watchers,
-     * patrons or pools, so there are none of those to move.
+     * alias, exactly as a merge does: their claims after the other's (each keeping any bound figure),
+     * their statements and plans moved to the other, their aliases and name joined to the other's; they
+     * arrive with no holds, watchers, patrons or pools, so there are none of those to move.
      */
     private static void mergeArrived(Connection c, String sheet, long arrivedId, String name, long intoId)
             throws SQLException {
         moveClaims(c, sheet, arrivedId, intoId);
         PlanController.movePlans(c, sheet, arrivedId, intoId);
+        moveStatements(c, sheet, arrivedId, intoId);
         try (PreparedStatement ps = c.prepareStatement(
                 "UPDATE person_alias SET person_id = ? WHERE sheet_id = ? AND person_id = ?")) {
             ps.setLong(1, intoId);
@@ -1609,6 +1612,17 @@ public final class PersonController {
             ps.setLong(4, p.id());
             ps.executeUpdate();
         }
+        // Their statements, in order, so their last stays their last there.
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO statement (sheet_id, person_id, due_total, claim_count, statement_date, taken_by, seq) "
+                        + "SELECT ?, ?, due_total, claim_count, statement_date, taken_by, seq FROM statement "
+                        + "WHERE sheet_id = ? AND person_id = ? ORDER BY seq, id")) {
+            ps.setString(1, to);
+            ps.setLong(2, newId);
+            ps.setString(3, sheet);
+            ps.setLong(4, p.id());
+            ps.executeUpdate();
+        }
         // The claims, in the order they are listed (oldest first), so they keep their order there.
         List<Long> claimIds = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
@@ -1625,9 +1639,11 @@ public final class PersonController {
         for (long claimId : claimIds) {
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, status, settled_due, opened_by, "
-                            + "due_by, deferred_until, proofs, late_entry, reminded_on, tags, void_reason, edited_by, terms) "
+                            + "due_by, deferred_until, proofs, late_entry, reminded_on, tags, void_reason, edited_by, terms, "
+                            + "stated, stated_due) "
                             + "SELECT ?, ?, amount, claim_date, note, status, settled_due, opened_by, "
-                            + "due_by, deferred_until, proofs, late_entry, reminded_on, tags, void_reason, edited_by, terms "
+                            + "due_by, deferred_until, proofs, late_entry, reminded_on, tags, void_reason, edited_by, terms, "
+                            + "stated, stated_due "
                             + "FROM claim WHERE id = ? AND sheet_id = ?",
                     Statement.RETURN_GENERATED_KEYS)) {
                 ps.setString(1, to);
@@ -1743,7 +1759,7 @@ public final class PersonController {
             }
         }
         try (PreparedStatement ps = c.prepareStatement(
-                "UPDATE claim SET person_id = ?, stated = FALSE, stated_due = NULL, "
+                "UPDATE claim SET person_id = ?, "
                         + "list_order = NEXT VALUE FOR claim_list_order_seq WHERE id = ? AND sheet_id = ?")) {
             for (long id : ids) {
                 ps.setLong(1, intoId);
@@ -1751,6 +1767,39 @@ public final class PersonController {
                 ps.setString(3, sheet);
                 ps.executeUpdate();
             }
+        }
+    }
+
+    /**
+     * The merged person's statements become the other's, so the other's count is their own plus the
+     * merged person's. When the other has statements of their own, the moved ones are placed before
+     * them (a lower seq), so the other's last statement stays theirs; else the merged person's last
+     * becomes the other's last.
+     */
+    private static void moveStatements(Connection c, String sheet, long fromId, long intoId) throws SQLException {
+        Long minSeq = null;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT MIN(seq) FROM statement WHERE sheet_id = ? AND person_id = ?")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, intoId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    long v = rs.getLong(1);
+                    minSeq = rs.wasNull() ? null : v;
+                }
+            }
+        }
+        try (PreparedStatement ps = c.prepareStatement(minSeq == null
+                ? "UPDATE statement SET person_id = ? WHERE sheet_id = ? AND person_id = ?"
+                : "UPDATE statement SET person_id = ?, seq = ? WHERE sheet_id = ? AND person_id = ?")) {
+            int i = 1;
+            ps.setLong(i++, intoId);
+            if (minSeq != null) {
+                ps.setLong(i++, minSeq - 1);
+            }
+            ps.setString(i++, sheet);
+            ps.setLong(i, fromId);
+            ps.executeUpdate();
         }
     }
 
