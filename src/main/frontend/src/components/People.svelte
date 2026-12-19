@@ -998,6 +998,16 @@
     }
   }
 
+  /** A plan's change may have edited its DRAFT claims: the people are re-read with the plans. */
+  async function plansChanged(ps: Plan[]): Promise<void> {
+    plans = ps;
+    try {
+      people = await listPeople(sheet);
+    } catch {
+      loadError = 'Could not load the people on this sheet.';
+    }
+  }
+
   async function load(): Promise<void> {
     try {
       let settings: Settings;
@@ -1516,7 +1526,7 @@
           <button type="button" data-testid="person-transfer" onclick={() => transfer(p)}>Transfer</button>
           <button type="button" data-testid="person-transfer-undo" onclick={() => transferUndo(p)}>Undo transfer</button>
           {#if rowError?.id === p.id}<p data-testid="person-error" role="alert">{rowError.message}</p>{/if}
-          <Plans personId={p.id} plans={plans.filter((pl) => pl.personId === p.id)} onchange={(ps) => (plans = ps)} />
+          <Plans personId={p.id} plans={plans.filter((pl) => pl.personId === p.id)} onchange={plansChanged} />
           <Claims personId={p.id} claims={p.claims} rates={rates} {periods} grades={p.grades} {people} {reviewSla}
             onchange={(claims) => setClaims(p.id, claims)} onreassign={replacePeople} />
         </li>

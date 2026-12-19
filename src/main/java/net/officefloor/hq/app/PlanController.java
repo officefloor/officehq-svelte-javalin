@@ -223,16 +223,18 @@ public final class PlanController {
                         if (done.contains(d) || skipped(plan, d)) {
                             continue;
                         }
+                        long claimId;
                         try {
-                            ClaimController.addDraft(c, on, user, personId, amount, d, out);
+                            claimId = ClaimController.addDraft(c, on, user, personId, amount, d, out);
                         } catch (HttpResponseException refused) {
                             continue; // the claim form refuses this date: tried again next time
                         }
                         try (PreparedStatement ps = c.prepareStatement(
-                                "INSERT INTO plan_made (sheet_id, plan_id, made_date) VALUES (?, ?, ?)")) {
+                                "INSERT INTO plan_made (sheet_id, plan_id, made_date, claim_id) VALUES (?, ?, ?, ?)")) {
                             ps.setString(1, sheet);
                             ps.setLong(2, plan.id());
                             ps.setDate(3, Date.valueOf(d));
+                            ps.setLong(4, claimId);
                             ps.executeUpdate();
                         }
                         made++;
@@ -305,7 +307,9 @@ public final class PlanController {
 
     /**
      * POST /api/sheets/{id}/plans/{planId}/amount — change a plan's amount as of the sheet's today:
-     * the claims generated from then on take the new amount, those already generated keep theirs.
+     * the claims generated from then on take the new amount, and those already generated that are
+     * still DRAFT are edited to it as the claim form would (CLAIM_EDITED each, after PLAN_CHANGED, in
+     * the order they were made); claims in any other status, or that the form would refuse, keep theirs.
      * Refused (400), writing nothing, for an amount that is not a number of 0.00 or more with up to
      * two decimals; (404) for a plan not on the sheet. Answers the sheet's plans.
      */
@@ -324,6 +328,7 @@ public final class PlanController {
                     .orElseThrow(() -> new NotFoundResponse("no such plan"));
             LocalDate today = SheetController.today(c, sheet);
             String name = personName(c, sheet, plan.personId());
+            List<String> edited = new ArrayList<>();
             c.setAutoCommit(false);
             try {
                 try (PreparedStatement ps = c.prepareStatement("UPDATE plan SET amount = ? WHERE id = ? AND sheet_id = ?")) {
@@ -340,6 +345,19 @@ public final class PlanController {
                     ps.setBigDecimal(4, amount);
                     ps.executeUpdate();
                 }
+                List<Long> made = new ArrayList<>();
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT claim_id FROM plan_made WHERE plan_id = ? AND claim_id IS NOT NULL ORDER BY claim_id")) {
+                    ps.setLong(1, planId);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            made.add(rs.getLong(1));
+                        }
+                    }
+                }
+                for (long claimId : made) {
+                    ClaimController.editDraftAmount(c, user, claimId, amount, edited);
+                }
                 c.commit();
             } catch (RuntimeException | SQLException e) {
                 c.rollback();
@@ -349,6 +367,7 @@ public final class PlanController {
             }
             Audit.record("PLAN_CHANGED sheet=" + sheet + " by=" + user + " name=" + name + " start=" + plan.start()
                     + " amount=" + amount.toPlainString());
+            edited.forEach(Audit::record);
             ctx.json(plans(c, sheet));
         }
     }

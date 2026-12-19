@@ -176,9 +176,9 @@ public final class ClaimController {
      * Adds a DRAFT claim of the amount, dated the date, with an empty note and no reference or tags,
      * to the person, by every rule of the claim form; the audit lines it makes are added to
      * {@code lines}, to be written once the caller commits. Refused (an {@link HttpResponseException},
-     * writing nothing) as the claim form would refuse it.
+     * writing nothing) as the claim form would refuse it. Answers the new claim's id.
      */
-    static void addDraft(Connection c, String sheet, String user, long personId, BigDecimal amount,
+    static long addDraft(Connection c, String sheet, String user, long personId, BigDecimal amount,
             LocalDate date, List<String> lines) throws SQLException {
         ClaimBody body = new ClaimBody(amount.toPlainString(), date.toString(), "", "", "", "");
         String personName = requirePerson(c, sheet, personId);
@@ -200,14 +200,69 @@ public final class ClaimController {
             ps.setBoolean(7, lateEntry);
             ps.setInt(8, terms);
             ps.executeUpdate();
+            long id;
             try (ResultSet keys = ps.getGeneratedKeys()) {
                 keys.next();
-                logStatus(c, sheet, user, keys.getLong(1));
+                id = keys.getLong(1);
+                logStatus(c, sheet, user, id);
+            }
+            lines.add(auditLine("CLAIM_ADDED", sheet, user, personName, amount, date, null, ""));
+            if (lateEntry) {
+                lines.add(auditLine("LATE_ENTRY", sheet, user, personName, amount, date, null, ""));
+            }
+            return id;
+        }
+    }
+
+    /**
+     * Changes a claim's amount as the claim form's save would, keeping its date, note, reference and
+     * tags: when it is a DRAFT (on any sheet) whose amount differs, and the form would take it. The
+     * CLAIM_EDITED line is added to {@code lines}, to be written once the caller commits. Answers
+     * whether it was changed; a claim the form would refuse is left as it is.
+     */
+    static boolean editDraftAmount(Connection c, String user, long claimId, BigDecimal amount, List<String> lines)
+            throws SQLException {
+        String sheet;
+        try (PreparedStatement ps = c.prepareStatement("SELECT sheet_id FROM claim WHERE id = ?")) {
+            ps.setLong(1, claimId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return false;
+                }
+                sheet = rs.getString(1);
             }
         }
-        lines.add(auditLine("CLAIM_ADDED", sheet, user, personName, amount, date, null, ""));
-        if (lateEntry) {
-            lines.add(auditLine("LATE_ENTRY", sheet, user, personName, amount, date, null, ""));
+        Claim before = requireClaim(c, sheet, claimId);
+        if (!before.status().equals("DRAFT") || new BigDecimal(before.amount()).compareTo(amount) == 0) {
+            return false;
+        }
+        try {
+            BigDecimal linesTotal = linesTotal(c, sheet, claimId);
+            if (linesTotal != null && amount.compareTo(linesTotal) != 0) {
+                throw new BadRequestResponse("a claim with lines has their total as its amount");
+            }
+            String personName = requirePerson(c, sheet, before.personId());
+            LocalDate date = LocalDate.parse(before.date());
+            requireNotLockedByOther(c, sheet, claimId, user);
+            PeriodController.requireOpenOn(c, sheet, LocalDate.parse(before.dueBy()));
+            PersonController.requireNotRetiredOn(c, sheet, before.personId(), date);
+            ClaimBody body = new ClaimBody(amount.toPlainString(), before.date(), before.note(),
+                    before.corrects() == null ? "" : before.corrects(), null, null);
+            requireCorrects(c, sheet, before.personId(), amount, body, claimId);
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET amount = ?, edited_by = ? WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'")) {
+                ps.setBigDecimal(1, amount);
+                ps.setString(2, user);
+                ps.setLong(3, claimId);
+                ps.setString(4, sheet);
+                if (ps.executeUpdate() == 0) {
+                    return false;
+                }
+            }
+            lines.add(auditLine("CLAIM_EDITED", sheet, user, personName, amount, date, before.number(), ""));
+            return true;
+        } catch (HttpResponseException refused) {
+            return false; // the claim form would refuse it: it keeps its amount
         }
     }
 
