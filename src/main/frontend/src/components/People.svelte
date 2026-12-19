@@ -123,10 +123,10 @@
     return part ? { settled: own.settled + part.settled, open: own.open + part.open } : own;
   }
 
-  // The sheet's settled-total and open-total: everyone's figure added up, not trimmed.
+  // The sheet's settled-total and open-total: everyone's figure added up, each trimmed.
   let settledOpenAll = $derived.by(() => {
     const each = people.map(personSettledOpen);
-    return { settled: each.reduce((s, x) => s + x.settled, 0), open: each.reduce((s, x) => s + x.open, 0) };
+    return { settled: trimmedSum(each.map((x) => x.settled)), open: trimmedSum(each.map((x) => x.open)) };
   });
 
   /** A person's OPEN and PENDING claims' due figures in cents by age (see agedCents). */
@@ -156,7 +156,12 @@
     const due = [...people.map(personDue).filter((d): d is number => d !== null), ...(descendants.dueFigures ?? [])];
     const overdue = [...people.map((p) => personOverdue(p).total), ...(descendants.overdueFigures ?? [])];
     const keys = [...people.map((p) => [key(p.name), ...p.aliases.map(key)]), ...(descendants.personKeys ?? [])];
-    return { peopleCount: distinctPeople(keys), dueTotal: trimmedSum(due), overdueTotal: trimmedSum(overdue) };
+    const so = people.map(personSettledOpen);
+    const settled = [...so.map((x) => x.settled), ...(descendants.settledFigures ?? [])];
+    const open = [...so.map((x) => x.open), ...(descendants.openFigures ?? [])];
+    const cut = [...people.map((p) => cutTotals.get(p.id) ?? 0), ...(descendants.cutFigures ?? [])];
+    return { peopleCount: distinctPeople(keys), dueTotal: trimmedSum(due), overdueTotal: trimmedSum(overdue),
+      settledTotal: trimmedSum(settled), openTotal: trimmedSum(open), cutTotal: trimmedSum(cut) };
   });
 
   // The classic due-total: everyone's due-total added up, with no trimming (n/a counts as none).
@@ -248,7 +253,8 @@
     return p ? p.holds.some((h) => holdCovers(h, viewDay())) : m.held;
   }
   let cutTotals = $derived(personCutTotals(pools, { retired: poolMemberRetired, held: poolMemberHeld, today: viewDay() }));
-  let cutTotal = $derived(people.reduce((sum, p) => sum + (cutTotals.get(p.id) ?? 0), 0));
+  // The sheet's cut total: everyone's cut total added up, trimmed.
+  let cutTotal = $derived(trimmedSum(people.map((p) => cutTotals.get(p.id) ?? 0)));
 
   /** A person's patrons as <name> <share>, sorted by name, comma and space separated. */
   function patronNames(p: Person): string {
@@ -1250,10 +1256,12 @@
 <!-- As of a date, the consolidated figures are the sheet's own and its descendants', each as it stood at the end of that date. -->
 {#if session.asOf}
   <Consolidated peopleCount={descendants.peopleCount} dueTotal={descendants.dueTotal} overdueTotal={descendants.overdueTotal}
+    settledTotal={descendants.settledTotal ?? 0} openTotal={descendants.openTotal ?? 0} cutTotal={descendants.cutTotal ?? 0}
     gradeDue={descendants.treeGradeDue} statusCounts={descendants.treeStatusCounts} />
 {:else}
   <Consolidated peopleCount={consolidated.peopleCount} dueTotal={consolidated.dueTotal}
-    overdueTotal={consolidated.overdueTotal}
+    overdueTotal={consolidated.overdueTotal} settledTotal={consolidated.settledTotal}
+    openTotal={consolidated.openTotal} cutTotal={consolidated.cutTotal}
     gradeDue={descendants.treeGradeDue} statusCounts={descendants.treeStatusCounts} />
 {/if}
 <Rates {rates} {people} late={lateTerms} onchange={(r) => (rates = r)} />

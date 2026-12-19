@@ -59,6 +59,14 @@ export interface DescendantFigures {
   descendantStatusCounts?: Record<string, number>;
   /** The count of overdue claims (among those that count) over the descendants only. */
   descendantOverdueCount?: number;
+  /** The settled-, open- and cut figures over the tree, each trimmed once, in cents. */
+  settledTotal?: number;
+  openTotal?: number;
+  cutTotal?: number;
+  /** Each included person's settled, open and cut figure in cents. */
+  settledFigures?: number[];
+  openFigures?: number[];
+  cutFigures?: number[];
 }
 
 /** Read the added-up figures of a sheet's descendants, as they stand now (while the screen shows an

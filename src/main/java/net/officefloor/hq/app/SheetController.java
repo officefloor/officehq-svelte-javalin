@@ -144,7 +144,9 @@ public final class SheetController {
             java.util.Map<String, Long> treeGradeDue, java.util.Map<String, Long> treeStatusCounts,
             java.util.List<Long> dueFigures, java.util.List<Long> overdueFigures,
             java.util.List<java.util.List<String>> personKeys,
-            java.util.Map<String, Long> descendantStatusCounts, long descendantOverdueCount) {
+            java.util.Map<String, Long> descendantStatusCounts, long descendantOverdueCount,
+            long settledTotal, long openTotal, long cutTotal,
+            java.util.List<Long> settledFigures, java.util.List<Long> openFigures, java.util.List<Long> cutFigures) {
     }
 
     /** The figures of each person of a sheet, gathered for the tree. */
@@ -152,6 +154,9 @@ public final class SheetController {
         final java.util.List<Long> due = new java.util.ArrayList<>();
         final java.util.List<Long> overdue = new java.util.ArrayList<>();
         final java.util.List<java.util.List<String>> keys = new java.util.ArrayList<>();
+        final java.util.List<Long> settled = new java.util.ArrayList<>();
+        final java.util.List<Long> open = new java.util.ArrayList<>();
+        final java.util.List<Long> cut = new java.util.ArrayList<>();
 
         void add(Connection c, String sheet, Rollup.Snapshot figures) throws SQLException {
             java.util.Map<Long, java.util.List<String>> aliases = PersonController.aliasesByPerson(c, sheet);
@@ -161,6 +166,9 @@ public final class SheetController {
                     due.add(new java.math.BigDecimal(f.dueTotal()).movePointRight(2).longValueExact());
                 }
                 overdue.add(new java.math.BigDecimal(f.overdueTotal()).movePointRight(2).longValueExact());
+                settled.add(f.settledCents());
+                open.add(f.openCents());
+                cut.add(f.cutCents());
                 java.util.List<String> k = new java.util.ArrayList<>();
                 k.add(nameKey(f.name()));
                 for (String a : aliases.getOrDefault(e.getKey(), java.util.List.of())) {
@@ -345,7 +353,8 @@ public final class SheetController {
         }
         ctx.json(new DescendantFigures(sheets, distinctPeople(tree.keys), Rollup.trimmedSum(tree.due),
                 Rollup.trimmedSum(tree.overdue), gradeDue, statusCounts, tree.due, tree.overdue, tree.keys,
-                descendantCounts, descendantOverdue));
+                descendantCounts, descendantOverdue, Rollup.trimmedSum(tree.settled), Rollup.trimmedSum(tree.open),
+                Rollup.trimmedSum(tree.cut), tree.settled, tree.open, tree.cut));
     }
 
     /**

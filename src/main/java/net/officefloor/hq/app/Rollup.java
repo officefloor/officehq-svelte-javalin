@@ -39,7 +39,8 @@ public final class Rollup {
      * A person's figures: claimed (two decimals) and due-total (two decimals or n/a); with the count
      * of their overdue claims among those that count.
      */
-    record Figures(String name, String claimed, String dueTotal, String overdueTotal, long score, int overdueCount) {
+    record Figures(String name, String claimed, String dueTotal, String overdueTotal, long score, int overdueCount,
+            long settledCents, long openCents, long cutCents) {
     }
 
     /** The sheet's figures: each person's by id in list order, and the sheet's totals. */
@@ -127,7 +128,7 @@ public final class Rollup {
         }
         SettingsController.Dated floor = SettingsController.floor(c, sheet);
         BigDecimal cap = SettingsController.cap(c, sheet);
-        Map<Long, Long> cutTotals = cap == null ? Map.of() : PoolController.cutTotalsCents(c, sheet);
+        Map<Long, Long> cutTotals = PoolController.cutTotalsCents(c, sheet);
         StatementController.Late late = StatementController.late(c, sheet);
         Map<Long, List<ClaimController.Claim>> claims = ClaimController.claimsByPerson(c, sheet);
         Map<Long, List<PersonController.GradeFrom>> grades = PersonController.gradesByPerson(c, sheet);
@@ -146,6 +147,8 @@ public final class Rollup {
                     long due = 0;
                     long overdue = 0;
                     long settled = 0;
+                    long settledAll = 0;
+                    long dueAll = 0;
                     int overdueCount = 0;
                     boolean kept = false;
                     for (ClaimController.Claim claim : claims.getOrDefault(id, List.of())) {
@@ -163,7 +166,11 @@ public final class Rollup {
                         if (figure != null && claim.status().equals("SETTLED") && claim.corrects() == null) {
                             settled += toCents(figure);
                         }
+                        if (figure != null && claim.status().equals("SETTLED")) {
+                            settledAll += toCents(figure);
+                        }
                         if (figure != null) {
+                            dueAll += toCents(figure);
                             kept = true;
                             due += toCents(figure);
                             if (StatementController.overdue(claim, late)) {
@@ -175,17 +182,20 @@ public final class Rollup {
                     if (part != null) {
                         kept = kept || part[2] > 0;
                         due += part[0];
+                        dueAll += part[0];
+                        settledAll += part[1];
                     }
                     boolean na = !kept && StatementController.rateOn(
                             StatementController.ratesFor(rates, personGrades, today), today) == null;
-                    due = SettingsController.capped(due, cap, cutTotals.getOrDefault(id, 0L));
+                    long cut = cutTotals.getOrDefault(id, 0L);
+                    due = cap == null ? due : SettingsController.capped(due, cap, cut);
                     claimedTotal += claimed;
                     overdueFigures.add(overdue);
                     if (!na) {
                         dueFigures.add(due);
                     }
                     people.put(id, new Figures(rs.getString(2), cents(claimed), na ? "n/a" : cents(due),
-                            cents(overdue), score(settled, overdueCount), overdueCount));
+                            cents(overdue), score(settled, overdueCount), overdueCount, settledAll, dueAll - settledAll, cut));
                 }
             }
         }

@@ -4,7 +4,7 @@
 
   import { gradeCodes } from '../state/grades.svelte';
 
-  let { peopleCount, dueTotal, overdueTotal, gradeDue, statusCounts }: {
+  let { peopleCount, dueTotal, overdueTotal, settledTotal, openTotal, cutTotal, gradeDue, statusCounts }: {
     /** People on the sheet and on all its descendants, each counted once (matching names or aliases are one). */
     peopleCount: number;
     /** Every person's due figure over the tree, trimmed once (the single highest and lowest left out
@@ -12,6 +12,10 @@
     dueTotal: number;
     /** Likewise the overdue figures, in cents. */
     overdueTotal: number;
+    /** Likewise the settled-, open- and cut figures, in cents. */
+    settledTotal: number;
+    openTotal: number;
+    cutTotal: number;
     /** Per grade, the due-totals of its (not retired) people over the tree, in cents. */
     gradeDue: Record<string, number>;
     /** Per status, the count of claims in it over the tree. */
@@ -26,6 +30,9 @@
   <span>Consolidated: people <span data-testid="consolidated-people-count">{peopleCount}</span></span>
   <span>due <span data-testid="consolidated-due-total">{fig(money(dueTotal))}</span></span>
   <span>overdue <span data-testid="consolidated-overdue-total">{fig(money(overdueTotal))}</span></span>
+  <span>settled <span data-testid="consolidated-settled-total">{fig(money(settledTotal))}</span></span>
+  <span>open <span data-testid="consolidated-open-total">{fig(money(openTotal))}</span></span>
+  <span>cuts <span data-testid="consolidated-cut-total">{fig(money(cutTotal))}</span></span>
   {#each grades as g (g)}
     <span>grade {g} due <span data-testid="consolidated-grade-{g}-due-total">{fig(money(gradeDue[g] ?? 0))}</span></span>
   {/each}
