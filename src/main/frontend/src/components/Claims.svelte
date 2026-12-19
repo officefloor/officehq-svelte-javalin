@@ -10,7 +10,7 @@
   import { HttpError } from '../api/http';
   import { getClaimTimeline } from '../api/audit';
   import {
-    AMOUNT, CLAIM_AMOUNT, addClaim, deferClaim, remindClaim, waiveClaim, holdClaim, deferred, dueBy, overdue, reviewLate, changeClaimStatus, redateClaim, resettleClaim, splitClaim, settlePartClaim, addClaimProof, PROOF_KINDS, type ProofKind, addClaimComment, addClaimLine, updateClaim, lockClaim, unlockClaim, lockedBy, refTaken, tagList, type Claim, type ClaimAction,
+    AMOUNT, CLAIM_AMOUNT, addClaim, deferClaim, remindClaim, waiveClaim, holdClaim, deferred, dueBy, overdue, reviewLate, changeClaimStatus, redateClaim, resettleClaim, splitClaim, settlePartClaim, addClaimProof, PROOF_KINDS, type ProofKind, addClaimComment, addClaimLine, updateClaim, lockClaim, unlockClaim, lockedBy, refTaken, tagList, shareClaim, sharesText, type Claim, type ClaimAction,
   } from '../api/claims';
   import { claimDueCents, dueText, type Rates } from '../api/rates';
   import { reassignClaim, type GradeFrom, type Person } from '../api/people';
@@ -36,6 +36,41 @@
     /** Both people a claim moved between, as they now are. */
     onreassign: (people: Person[]) => void;
   } = $props();
+
+  /** The person chosen to share each claim with (a person id, or blank), and the share typed, by claim id. */
+  let shareWith = $state<Record<number, string>>({});
+  let sharePcts = $state<Record<number, string>>({});
+
+  // The server decides whether the claim may be shared (not its own person, nor one already holding a
+  // share; shares adding up to at most 100.00; not a SETTLED, VOID or DELETED claim).
+  async function share(c: Claim): Promise<void> {
+    actionError = null;
+    const to = Number(shareWith[c.id] ?? '');
+    const pct = (sharePcts[c.id] ?? '').trim();
+    if (!to) {
+      actionError = { id: c.id, message: 'Choose the person to share this claim with.' };
+      return;
+    }
+    if (!/^\d{1,3}(\.\d{1,2})?$/.test(pct) || Number(pct) <= 0) {
+      actionError = { id: c.id, message: 'Type a share in percent, more than 0.00, with up to two decimals.' };
+      return;
+    }
+    try {
+      const saved = await shareClaim(session.sheet, c.id, to, pct);
+      delete shareWith[c.id];
+      delete sharePcts[c.id];
+      onchange(claims.map((x) => (x.id === saved.id ? saved : x)));
+    } catch (e) {
+      actionError = {
+        id: c.id,
+        message: e instanceof HttpError && e.status === 409
+          ? 'A settled, void or deleted claim cannot be shared, nor shared again with the same person.'
+          : e instanceof HttpError && e.status === 400
+          ? 'A claim cannot be shared with its own person, nor its shares add up to more than 100.00.'
+          : 'Could not share this claim.',
+      };
+    }
+  }
 
   /** The person chosen to move each claim to, by claim id (a person id, or blank). */
   let reassignTo = $state<Record<number, string>>({});
@@ -873,6 +908,18 @@
           </select>
         </label>
         <button type="button" data-testid="claim-reassign" onclick={() => reassign(c)}>Move</button>
+        <span>shared with <span data-testid="claim-shares">{sharesText(c)}</span></span>
+        <label>
+          Share with
+          <select data-testid="claim-share-select"
+            bind:value={() => shareWith[c.id] ?? '', (v) => { shareWith[c.id] = v; if (actionError?.id === c.id) actionError = null; }}>
+            <option value="">—</option>
+            {#each people as other (other.id)}<option value={String(other.id)}>{other.name}</option>{/each}
+          </select>
+        </label>
+        <input data-testid="claim-share-pct" inputmode="decimal" aria-label="Share percent" placeholder="Share %"
+          bind:value={() => sharePcts[c.id] ?? '', (v) => { sharePcts[c.id] = v; if (actionError?.id === c.id) actionError = null; }} />
+        <button type="button" data-testid="claim-share-add" onclick={() => share(c)}>Share</button>
         <input data-testid="claim-inline-amount" inputmode="decimal" aria-label="New amount"
           bind:value={() => inlineAmounts[c.id] ?? '', (v) => { inlineAmounts[c.id] = v; if (actionError?.id === c.id) actionError = null; }} />
         <button type="button" data-testid="claim-inline-save" onclick={() => saveInline(c)}>Save amount</button>

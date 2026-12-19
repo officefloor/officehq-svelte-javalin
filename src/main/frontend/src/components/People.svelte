@@ -9,7 +9,7 @@
   import { AMOUNT, reviewLate, bulkOpen, bulkReassign, bulkRedate, bulkSettle, bulkVoid, cents, listTags, pasteClaims, claimedCents, money, statusCounts, tagList, type BulkOpened, type BulkReassigned, type BulkRedated, type BulkSettled, type BulkVoided, type Claim } from '../api/claims';
   import { selection } from '../state/selection.svelte';
   import { voidReasons } from '../state/voidReasons.svelte';
-  import { agedCents, claimDueCents, DATE, dueText, listRates, overdueCents, personDueCents, scoreOf, scoreSettledCents, settledOpenCents, type Rates as GradeRates } from '../api/rates';
+  import { agedCents, claimDueCents, DATE, dueText, listRates, overdueCents, personDueCents, scoreOf, scoreSettledCents, settledOpenCents, sharePartsCents, type Rates as GradeRates } from '../api/rates';
   import Claims from './Claims.svelte';
   import Plans from './Plans.svelte';
   import { generatePlans, listPlans, type Plan } from '../api/plans';
@@ -64,8 +64,18 @@
   /** The sum of a person's counting claims' due figures in cents, before the cap; null (n/a) when
    *  their grade has no rate on the sheet's today and no settled claim keeps a figure. */
   function personDueUncapped(p: Person): number | null {
-    return personDueCents(liveClaims(p, session.today), rates, p.grades, floor.dated, lateTerms);
+    const own = personDueCents(liveClaims(p, session.today), rates, p.grades, floor.dated, lateTerms);
+    const part = shareParts.get(p.id);
+    if (!part) return own;
+    if (own === null) return part.held > 0 ? part.due : null;
+    return own + part.due;
   }
+
+  // What the claims shared on the sheet move, per person id: each holder's part of a claim's due,
+  // taken off the claim's own person (see sharePartsCents).
+  let shareParts = $derived(sharePartsCents(
+    people.map((p) => ({ id: p.id, grades: p.grades, claims: liveClaims(p, session.today) })),
+    rates, floor.dated, lateTerms));
 
   /** A person's due-total in cents: their figures' sum, at most the sheet's cap; null for n/a. */
   function personDue(p: Person): number | null {
@@ -102,7 +112,9 @@
 
   /** A person's settled-total and open-total in cents (see settledOpenCents). */
   function personSettledOpen(p: Person): { settled: number; open: number } {
-    return settledOpenCents(liveClaims(p, session.today), rates, p.grades, floor.dated, lateTerms);
+    const own = settledOpenCents(liveClaims(p, session.today), rates, p.grades, floor.dated, lateTerms);
+    const part = shareParts.get(p.id);
+    return part ? { settled: own.settled + part.settled, open: own.open + part.open } : own;
   }
 
   // The sheet's settled-total and open-total: everyone's figure added up, not trimmed.
@@ -1001,6 +1013,9 @@
       loadError = '';
     } catch {
       loadError = 'Could not load the people on this sheet.';
+    } finally {
+      // The active sheet's id shows once its people are on screen (a load of a sheet since left is ignored).
+      if (session.sheet === sheet) session.shownSheet = sheet;
     }
   }
 

@@ -234,6 +234,60 @@ export function personDueCents(claims: Claim[], rates: Rates, grades: GradeFrom[
   return sum;
 }
 
+/** A holder's part of a due in cents: the due times the share (a percent, two decimals) divided by
+ *  100, rounded half to even. */
+export function sharePartCents(dueCents: number, share: string): number {
+  const hundredths = Math.round(Number(share) * 100);
+  const n = dueCents * hundredths; // over 10_000
+  const q = Math.floor(n / 10_000);
+  const r = n - q * 10_000;
+  if (r > 5_000) return q + 1;
+  if (r < 5_000) return q;
+  return q % 2 === 0 ? q : q + 1;
+}
+
+/** What shared claims move, per person id: the due (cents) and its settled and open parts, and how
+ *  many parts they hold. Of each claim that counts for its own person (`claims`: their claims that
+ *  count, as liveClaims) and has a due, each holder gains their part and the claim's own person loses it. */
+export interface ShareParts {
+  due: number;
+  settled: number;
+  open: number;
+  held: number;
+}
+export function sharePartsCents(people: { id: number; grades: GradeFrom[]; claims: Claim[] }[], rates: Rates,
+  floor: DatedValue[], late: Late): Map<number, ShareParts> {
+  const out = new Map<number, ShareParts>();
+  const at = (id: number) => {
+    let x = out.get(id);
+    if (!x) out.set(id, (x = { due: 0, settled: 0, open: 0, held: 0 }));
+    return x;
+  };
+  for (const p of people) {
+    for (const c of p.claims) {
+      if (!c.shares?.length || !counts(c)) continue;
+      const due = claimDueCents(c, rates, p.grades, floor, late);
+      if (due === null) continue;
+      for (const s of c.shares) {
+        const part = sharePartCents(due, s.share);
+        const holder = at(s.personId);
+        const own = at(p.id);
+        holder.due += part;
+        own.due -= part;
+        holder.held += 1;
+        if (c.status === 'SETTLED') {
+          holder.settled += part;
+          own.settled -= part;
+        } else {
+          holder.open += part;
+          own.open -= part;
+        }
+      }
+    }
+  }
+  return out;
+}
+
 /** The due figures in cents of the claims that count (see personDueCents), split by status: SETTLED
  *  claims at their frozen figures (corrections included), and open (OPEN, PENDING) claims. A claim
  *  with no figure adds nothing; the two add up to the person's due-total before the cap. */

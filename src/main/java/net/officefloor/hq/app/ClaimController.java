@@ -63,7 +63,7 @@ public final class ClaimController {
             String correctsDate, String dueBy, List<String> log, String deferredUntil, boolean deferred, int proofs, String splitFrom,
             String lockedBy, boolean lateEntry, String remindedOn, int grace, String ref, String tags, String voidReason,
             List<String> comments, String editedBy, Integer settleBatch, List<String> lines, long added, String reviewOn,
-            boolean waived, int photoProofs, boolean held) {
+            boolean waived, int photoProofs, boolean held, List<Share> shares) {
 
         /**
          * The claim with the grace days given: those in force on its date for the grade its person
@@ -72,7 +72,7 @@ public final class ClaimController {
         Claim withGrace(int days) {
             return new Claim(id, personId, amount, date, note, status, number, settledDue, openedBy, stated,
                     statedDue, corrects, correctsDate, dueBy, log, deferredUntil, deferred, proofs, splitFrom,
-                    lockedBy, lateEntry, remindedOn, days, ref, tags, voidReason, comments, editedBy, settleBatch, lines, added, reviewOn, waived, photoProofs, held);
+                    lockedBy, lateEntry, remindedOn, days, ref, tags, voidReason, comments, editedBy, settleBatch, lines, added, reviewOn, waived, photoProofs, held, shares);
         }
 
         /** The day the claim's lateness counts from: its due-by plus its grace days. */
@@ -1449,7 +1449,7 @@ public final class ClaimController {
                 // Worked out as an open claim bound by no statement, so today's figures and late charge count.
                 Claim open = new Claim(before.id(), before.personId(), before.amount(), before.date(), before.note(),
                         "OPEN", before.number(), null, before.openedBy(), false, null, before.corrects(),
-                        before.correctsDate(), before.dueBy(), before.log(), before.deferredUntil(), false, before.proofs(), before.splitFrom(), before.lockedBy(), before.lateEntry(), before.remindedOn(), before.grace(), before.ref(), before.tags(), before.voidReason(), before.comments(), before.editedBy(), before.settleBatch(), before.lines(), before.added(), before.reviewOn(), before.waived(), before.photoProofs(), before.held());
+                        before.correctsDate(), before.dueBy(), before.log(), before.deferredUntil(), false, before.proofs(), before.splitFrom(), before.lockedBy(), before.lateEntry(), before.remindedOn(), before.grace(), before.ref(), before.tags(), before.voidReason(), before.comments(), before.editedBy(), before.settleBatch(), before.lines(), before.added(), before.reviewOn(), before.waived(), before.photoProofs(), before.held(), before.shares());
                 BigDecimal due = StatementController.due(open, StatementController.ratesByGrade(c, sheet),
                         PersonController.grades(c, sheet, before.personId()),
                         SettingsController.floor(c, sheet), StatementController.late(c, sheet));
@@ -2384,6 +2384,118 @@ public final class ClaimController {
         return out;
     }
 
+    /** A share of a claim held by another person on the sheet: their id, name and share in percent (two decimals). */
+    public record Share(long personId, String name, String share) {
+    }
+
+    /** The shares of the sheet's claims (or of the one claim given), by claim id, in the order given. */
+    private static Map<Long, List<Share>> shares(Connection c, String sheet, Long claimId) throws SQLException {
+        Map<Long, List<Share>> out = new HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT s.claim_id, s.person_id, p.name, s.share FROM claim_share s "
+                        + "JOIN person p ON p.id = s.person_id AND p.sheet_id = s.sheet_id WHERE s.sheet_id = ?"
+                        + (claimId == null ? "" : " AND s.claim_id = ?") + " ORDER BY s.id")) {
+            ps.setString(1, sheet);
+            if (claimId != null) {
+                ps.setLong(2, claimId);
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(new Share(rs.getLong(2),
+                            rs.getString(3), rs.getBigDecimal(4).setScale(2).toPlainString()));
+                }
+            }
+        }
+        return out;
+    }
+
+    /** The request body of a share: the person to share with and their share in percent. */
+    public record ShareBody(Long personId, String share) {
+    }
+
+    private static final Pattern SHARE = Pattern.compile("\\d{1,3}(\\.\\d{1,2})?");
+
+    /**
+     * POST /api/sheets/{id}/claims/{claimId}/share — shares the claim with another person on the sheet
+     * at a share in percent (up to two decimals, more than 0.00): CLAIM_SHARED naming the claim, ending
+     * with=&lt;person&gt; share=&lt;share&gt;. Refused, writing nothing: a share out of range, the claim's own
+     * person, or shares that would add up to more than 100.00 (400); no such person (404); a person
+     * already holding a share, or a SETTLED, VOID or DELETED claim (409).
+     */
+    public static void share(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = SheetController.sheetId(ctx);
+        long claimId = ctx.pathParamAsClass("claimId", Long.class).get();
+        ShareBody body = ctx.bodyAsClass(ShareBody.class);
+        String raw = body == null || body.share() == null ? "" : body.share().trim();
+        if (!SHARE.matcher(raw).matches()) {
+            throw new BadRequestResponse("the share must be a percent with up to two decimals");
+        }
+        BigDecimal share = new BigDecimal(raw).setScale(2);
+        if (share.signum() <= 0 || share.compareTo(new BigDecimal("100.00")) > 0) {
+            throw new BadRequestResponse("the share must be more than 0.00 and at most 100.00");
+        }
+        if (body.personId() == null) {
+            throw new BadRequestResponse("choose the person to share the claim with");
+        }
+        long holderId = body.personId();
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                // Lock the claim's row so concurrent shares of it are checked one after the other.
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT status FROM claim WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                    ps.setLong(1, claimId);
+                    ps.setString(2, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new NotFoundResponse("no such claim");
+                        }
+                        String status = rs.getString(1);
+                        if (status.equals("SETTLED") || status.equals("VOID") || status.equals("DELETED")) {
+                            throw new ConflictResponse("a settled, void or deleted claim cannot be shared");
+                        }
+                    }
+                }
+                Claim claim = requireClaim(c, sheet, claimId);
+                String holder = requirePerson(c, sheet, holderId);
+                if (holderId == claim.personId()) {
+                    throw new BadRequestResponse("a claim cannot be shared with its own person");
+                }
+                BigDecimal total = share;
+                for (Share s : claim.shares()) {
+                    if (s.personId() == holderId) {
+                        throw new ConflictResponse("that person already holds a share of this claim");
+                    }
+                    total = total.add(new BigDecimal(s.share()));
+                }
+                if (total.compareTo(new BigDecimal("100.00")) > 0) {
+                    throw new BadRequestResponse("the claim's shares would add up to more than 100.00");
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO claim_share (sheet_id, claim_id, person_id, share) VALUES (?, ?, ?, ?)")) {
+                    ps.setString(1, sheet);
+                    ps.setLong(2, claimId);
+                    ps.setLong(3, holderId);
+                    ps.setBigDecimal(4, share);
+                    ps.executeUpdate();
+                }
+                String person = requirePerson(c, sheet, claim.personId());
+                Claim saved = requireClaim(c, sheet, claimId);
+                c.commit();
+                audit("CLAIM_SHARED", sheet, user, person, new BigDecimal(claim.amount()),
+                        LocalDate.parse(claim.date()), claim.number(),
+                        " with=" + holder + " share=" + share.toPlainString());
+                ctx.json(saved);
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(true);
+            }
+        }
+    }
+
     /** The request body of a comment. */
     public record CommentBody(String text) {
     }
@@ -2506,7 +2618,7 @@ public final class ClaimController {
         // Worked out as the claim is before it is settled, so its late charge counts.
         Claim open = new Claim(claim.id(), claim.personId(), claim.amount(), claim.date(), claim.note(), asStatus,
                 claim.number(), null, claim.openedBy(), claim.stated(), claim.statedDue(), claim.corrects(),
-                claim.correctsDate(), claim.dueBy(), claim.log(), claim.deferredUntil(), claim.deferred(), claim.proofs(), claim.splitFrom(), claim.lockedBy(), claim.lateEntry(), claim.remindedOn(), claim.grace(), claim.ref(), claim.tags(), claim.voidReason(), claim.comments(), claim.editedBy(), claim.settleBatch(), claim.lines(), claim.added(), claim.reviewOn(), claim.waived(), claim.photoProofs(), claim.held());
+                claim.correctsDate(), claim.dueBy(), claim.log(), claim.deferredUntil(), claim.deferred(), claim.proofs(), claim.splitFrom(), claim.lockedBy(), claim.lateEntry(), claim.remindedOn(), claim.grace(), claim.ref(), claim.tags(), claim.voidReason(), claim.comments(), claim.editedBy(), claim.settleBatch(), claim.lines(), claim.added(), claim.reviewOn(), claim.waived(), claim.photoProofs(), claim.held(), claim.shares());
         return StatementController.due(open, StatementController.ratesByGrade(c, sheet),
                 PersonController.grades(c, sheet, claim.personId()),
                 SettingsController.floor(c, sheet), StatementController.late(c, sheet));
@@ -2542,7 +2654,8 @@ public final class ClaimController {
                 }
                 Claim claim = claim(rs, logs(c, sheet, claimId).getOrDefault(claimId, List.of()),
                         comments(c, sheet, claimId).getOrDefault(claimId, List.of()),
-                        lines(c, sheet, claimId).getOrDefault(claimId, List.of()));
+                        lines(c, sheet, claimId).getOrDefault(claimId, List.of()),
+                        shares(c, sheet, claimId).getOrDefault(claimId, List.of()));
                 return claim.withGrace(SettingsController.graceFor(SettingsController.graces(c, sheet),
                         PersonController.grades(c, sheet, claim.personId()), LocalDate.parse(claim.date())));
             }
@@ -2590,7 +2703,8 @@ public final class ClaimController {
         return out;
     }
 
-    private static Claim claim(ResultSet rs, List<String> log, List<String> comments, List<String> lines) throws SQLException {
+    private static Claim claim(ResultSet rs, List<String> log, List<String> comments, List<String> lines,
+            List<Share> shares) throws SQLException {
         return new Claim(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
                 rs.getDate(4).toLocalDate().toString(), rs.getString(5), rs.getString(6),
                 rs.getString(7),
@@ -2604,7 +2718,7 @@ public final class ClaimController {
                 rs.getInt(17), rs.getString(18), rs.getString(19), rs.getBoolean(20),
                 rs.getDate(21) == null ? null : rs.getDate(21).toLocalDate().toString(), 0, rs.getString(22), rs.getString(23), rs.getString(24), comments, rs.getString(25),
                 (Integer) rs.getObject(26), lines, rs.getLong(27),
-                rs.getDate(28) == null ? null : rs.getDate(28).toLocalDate().toString(), rs.getBoolean(29), rs.getInt(30), rs.getBoolean(31));
+                rs.getDate(28) == null ? null : rs.getDate(28).toLocalDate().toString(), rs.getBoolean(29), rs.getInt(30), rs.getBoolean(31), shares);
     }
 
     /** Every claim on the sheet by person id, each person's newest first. */
@@ -2620,13 +2734,15 @@ public final class ClaimController {
             Map<Long, List<String>> logs = logs(c, sheet, null);
             Map<Long, List<String>> comments = comments(c, sheet, null);
             Map<Long, List<String>> lines = lines(c, sheet, null);
+            Map<Long, List<Share>> shares = shares(c, sheet, null);
             Map<String, NavigableMap<LocalDate, String>> graces = SettingsController.graces(c, sheet);
             Map<Long, List<PersonController.GradeFrom>> grades = PersonController.gradesByPerson(c, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Claim claim = claim(rs, logs.getOrDefault(rs.getLong(1), List.of()),
                             comments.getOrDefault(rs.getLong(1), List.of()),
-                            lines.getOrDefault(rs.getLong(1), List.of()));
+                            lines.getOrDefault(rs.getLong(1), List.of()),
+                            shares.getOrDefault(rs.getLong(1), List.of()));
                     claim = claim.withGrace(SettingsController.graceFor(graces,
                             grades.getOrDefault(claim.personId(), List.of()), LocalDate.parse(claim.date())));
                     out.computeIfAbsent(claim.personId(), k -> new ArrayList<>()).add(claim);

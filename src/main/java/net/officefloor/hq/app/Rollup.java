@@ -130,6 +130,7 @@ public final class Rollup {
         Map<String, List<StatementController.Rate>> rates = StatementController.ratesByGrade(c, sheet);
         Map<Long, List<PersonController.Hold>> holds = PersonController.holdsByPerson(c, sheet);
         java.util.Set<Long> retired = PersonController.retiredOn(c, sheet, today);
+        Map<Long, long[]> shareParts = shareParts(claims, grades, rates, holds, retired, floor, late);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT id, name FROM person WHERE sheet_id = ? ORDER BY list_order, id")) {
             ps.setString(1, sheet);
@@ -166,6 +167,11 @@ public final class Rollup {
                             }
                         }
                     }
+                    long[] part = shareParts.get(id);
+                    if (part != null) {
+                        kept = kept || part[2] > 0;
+                        due += part[0];
+                    }
                     boolean na = !kept && StatementController.rateOn(
                             StatementController.ratesFor(rates, personGrades, today), today) == null;
                     due = SettingsController.capped(due, cap);
@@ -181,6 +187,53 @@ public final class Rollup {
         }
         return new Snapshot(people, cents(claimedTotal), cents(trimmedSum(dueFigures)),
                 cents(trimmedSum(overdueFigures)), SettingsController.alertThreshold(c, sheet));
+    }
+
+    /**
+     * Each person's change from the claims shared on the sheet, by person id: their due (cents), the
+     * part of it from SETTLED claims (cents), and how many parts they hold. A claim that counts for its own person and has
+     * a due gives each holder the due times their share divided by 100, rounded half to even, and its
+     * own person loses that part (as the front end's sharePartsCents).
+     */
+    static Map<Long, long[]> shareParts(Map<Long, List<ClaimController.Claim>> claims,
+            Map<Long, List<PersonController.GradeFrom>> grades, Map<String, List<StatementController.Rate>> rates,
+            Map<Long, List<PersonController.Hold>> holds, java.util.Set<Long> retired,
+            SettingsController.Dated floor, StatementController.Late late) {
+        Map<Long, long[]> out = new java.util.HashMap<>();
+        for (Map.Entry<Long, List<ClaimController.Claim>> e : claims.entrySet()) {
+            long owner = e.getKey();
+            for (ClaimController.Claim claim : e.getValue()) {
+                if (claim.shares().isEmpty()
+                        || !PersonController.countsLive(claim, holds.getOrDefault(owner, List.of()), retired.contains(owner))) {
+                    continue;
+                }
+                BigDecimal figure = StatementController.due(claim, rates, grades.getOrDefault(owner, List.of()), floor, late);
+                if (figure == null) {
+                    continue;
+                }
+                boolean settledClaim = claim.status().equals("SETTLED");
+                long dueCents = toCents(figure);
+                for (ClaimController.Share share : claim.shares()) {
+                    long p = partCents(dueCents, share.share());
+                    long[] holder = out.computeIfAbsent(share.personId(), k -> new long[3]);
+                    long[] own = out.computeIfAbsent(owner, k -> new long[3]);
+                    holder[0] += p;
+                    own[0] -= p;
+                    holder[2] += 1;
+                    if (settledClaim) {
+                        holder[1] += p;
+                        own[1] -= p;
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    /** A holder's part of a due in cents: the due times the share (percent, two decimals) divided by 100, rounded half to even. */
+    static long partCents(long dueCents, String share) {
+        return BigDecimal.valueOf(dueCents).multiply(new BigDecimal(share)).movePointLeft(2)
+                .setScale(0, java.math.RoundingMode.HALF_EVEN).longValueExact();
     }
 
     /** A person's score: their settled figures (SETTLED claims that correct nothing) divided by 100, minus 5 for every overdue claim that

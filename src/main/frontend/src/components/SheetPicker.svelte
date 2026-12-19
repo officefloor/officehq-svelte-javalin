@@ -38,4 +38,4 @@
   <button type="submit" data-testid="sheet-load" disabled={loading}>Load</button>
   {#if error}<p data-testid="sheet-load-error" role="alert">{error}</p>{/if}
 </form>
-<p>Active sheet: <span data-testid="sheet-current-id">{session.sheet}</span></p>
+<p>Active sheet: <span data-testid="sheet-current-id">{session.shownSheet === session.sheet ? session.sheet : ''}</span></p>

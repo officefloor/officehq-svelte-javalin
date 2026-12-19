@@ -3,6 +3,8 @@
 //   import { session } from './state/session.svelte';
 //   session.user    // '' until someone signs in
 //   session.sheet   // '' until a sheet is loaded
+//   session.shownSheet // the sheet whose people the screen shows: set once their load has answered, so
+//                   // the active sheet's id shows only with its data on screen
 //   session.today   // the active sheet's today (YYYY-MM-DD); use it, never the real clock
 //   session.archived // whether the active sheet is archived: it then refuses every change
 //   session.lastSettleBatch // the number of the active sheet's last settle batch; 0 when there has been none
@@ -17,12 +19,13 @@ import { locale } from './locale.svelte';
 
 export type SortKey = 'added' | 'name' | 'grade' | 'due-total';
 
-export const session = $state<{ user: string; sheet: string; today: string; archived: boolean; lastSettleBatch: number;
-  asOf: string; showRetired: boolean; sortBy: SortKey }>({ user: '', sheet: '', today: '', archived: false, lastSettleBatch: 0, asOf: '', showRetired: false, sortBy: 'added' });
+export const session = $state<{ user: string; sheet: string; shownSheet: string; today: string; archived: boolean; lastSettleBatch: number;
+  asOf: string; showRetired: boolean; sortBy: SortKey }>({ user: '', sheet: '', shownSheet: '', today: '', archived: false, lastSettleBatch: 0, asOf: '', showRetired: false, sortBy: 'added' });
 
 export function signIn(name: string): void {
   session.user = name.trim();
   session.sheet = '';
+  session.shownSheet = '';
   session.today = '';
   session.archived = false;
   session.lastSettleBatch = 0;

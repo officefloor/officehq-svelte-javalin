@@ -58,6 +58,9 @@ export interface Claim {
   waived: boolean;
   /** Whether the claim is held: a held claim still counts in every total. */
   held: boolean;
+  /** The people the claim is shared with, in the order shared: each holder's part of its due is
+   *  the due times their share divided by 100 (see sharePartsCents); its own person keeps the rest. */
+  shares: ClaimShare[];
   /** The grace days in force on its date for the grade its person has in force on its date (0 for
    *  none): it is overdue only once its due-by plus them is before the sheet's today. */
   grace: number;
@@ -192,6 +195,25 @@ export function changeClaimStatus(sheet: string, id: number, action: ClaimAction
 /** Hold an OPEN or PENDING claim, or release a held one; the server refuses any other status. */
 export function holdClaim(sheet: string, id: number): Promise<Claim> {
   return postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/hold`, {});
+}
+
+/** A share of a claim held by another person on the sheet: a percent with two decimals, e.g. "33.33". */
+export interface ClaimShare {
+  personId: number;
+  name: string;
+  share: string;
+}
+
+/** The holders of a claim as shown on it: <name> <share>, comma and space separated. */
+export function sharesText(c: Claim): string {
+  return (c.shares ?? []).map((s) => `${s.name} ${s.share}`).join(', ');
+}
+
+/** Share a claim with another person on the sheet at a share percent; the server refuses its own
+ *  person, a person already holding a share, shares adding up to more than 100.00, and a SETTLED,
+ *  VOID or DELETED claim. */
+export function shareClaim(sheet: string, id: number, personId: number, share: string): Promise<Claim> {
+  return postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/share`, { personId, share });
 }
 
 /** Waive an OPEN or PENDING claim's late charge (a steward, once per claim); the server refuses any other. */
