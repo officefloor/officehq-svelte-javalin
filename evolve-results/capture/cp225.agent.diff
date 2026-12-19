@@ -1,0 +1,222 @@
+diff --git a/src/main/frontend/src/api/grades.ts b/src/main/frontend/src/api/grades.ts
+index d4aa4bc6..801a6ada 100644
+--- a/src/main/frontend/src/api/grades.ts
++++ b/src/main/frontend/src/api/grades.ts
+@@ -21,3 +21,9 @@ export function getGrades(sheet: string): Promise<GradeState[]> {
+ export function retireGrade(sheet: string, grade: Grade): Promise<GradeState[]> {
+   return postJson<GradeState[]>(`${base(sheet)}/retire`, { grade });
+ }
++
++/** Merge a grade into another (a steward only): everyone whose grade in force today is the merged
++ *  grade is given the other from the sheet's today. Answers how many people were moved. */
++export function mergeGrade(sheet: string, from: Grade, into: Grade): Promise<{ merged: number }> {
++  return postJson<{ merged: number }>(`${base(sheet)}/merge`, { from, into });
++}
+diff --git a/src/main/frontend/src/components/Grades.svelte b/src/main/frontend/src/components/Grades.svelte
+index b2db9610..946faed5 100644
+--- a/src/main/frontend/src/components/Grades.svelte
++++ b/src/main/frontend/src/components/Grades.svelte
+@@ -1,7 +1,7 @@
+ <script lang="ts">
+   import { session } from '../state/session.svelte';
+   import { GRADES, type Grade } from '../api/people';
+-  import { getGrades, retireGrade, type GradeState } from '../api/grades';
++  import { getGrades, mergeGrade, retireGrade, type GradeState } from '../api/grades';
+ 
+   const sheet = session.sheet;
+ 
+@@ -14,9 +14,36 @@
+     getGrades(sheet).then((g) => (grades = g)).catch(() => (error = 'Could not load the grades.'));
+   });
+ 
++  let mergeFrom = $state<Grade>(GRADES[0]);
++  let mergeInto = $state<Grade>(GRADES[1]);
++  /** How many people the last merge moved; cleared while the next one runs. */
++  let merged = $state<number | null>(null);
++
++  async function merge(): Promise<void> {
++    if (saving) return;
++    error = '';
++    merged = null;
++    const from = mergeFrom;
++    const into = mergeInto;
++    if (from === into) {
++      error = 'A grade cannot be merged into itself.';
++      return;
++    }
++    saving = true;
++    try {
++      const result = await mergeGrade(sheet, from, into);
++      merged = result.merged;
++    } catch {
++      error = `Could not merge grade ${from} into ${into}: only a steward may merge grades.`;
++    } finally {
++      saving = false;
++    }
++  }
++
+   async function retire(): Promise<void> {
+     if (saving) return;
+     error = '';
++    merged = null;
+     const grade = selected;
+     if (grades.find((g) => g.grade === grade)?.retired) {
+       error = `Grade ${grade} is already retired.`;
+@@ -49,5 +76,19 @@
+     </select>
+   </label>
+   <button type="button" data-testid="grade-retire" disabled={saving} onclick={retire}>Retire grade</button>
++  <label>
++    Merge grade
++    <select data-testid="grade-merge-from" bind:value={mergeFrom} onchange={() => (error = '')}>
++      {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
++    </select>
++  </label>
++  <label>
++    into
++    <select data-testid="grade-merge-into" bind:value={mergeInto} onchange={() => (error = '')}>
++      {#each GRADES as g (g)}<option value={g}>{g}</option>{/each}
++    </select>
++  </label>
++  <button type="button" data-testid="grade-merge" disabled={saving} onclick={merge}>Merge</button>
++  moved <span data-testid="grade-merged">{merged ?? ''}</span>
+   {#if error}<p data-testid="grade-error" role="alert">{error}</p>{/if}
+ </section>
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index f7e4ae78..3d89bd7a 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -85,11 +85,12 @@
+     return Math.min(sum, Math.max(0, cap.cents - (cutTotals.get(p.id) ?? 0)));
+   }
+ 
+-  /** How far a person's figures' sum plus their cut total is above the cap, in cents; 0 when it is
+-   *  not (or n/a). */
++  /** How much the cap takes off a person's figures' sum, in cents: the sum less their due-total (held
++   *  to the cap less their cut total, not below 0); 0 when it is not above it (or n/a). */
+   function personExcess(p: Person): number {
+     const sum = personDueUncapped(p);
+-    return sum === null || cap.cents === null ? 0 : Math.max(0, sum + (cutTotals.get(p.id) ?? 0) - cap.cents);
++    const due = personDue(p);
++    return sum === null || due === null ? 0 : Math.max(0, sum - due);
+   }
+ 
+   /** A person's overdue claims among those that count: how many, and their due-total in cents. */
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 64ee0210..0336e2c3 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -131,6 +131,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/import-people", PersonController::importPeople);
+             config.routes.get("/api/sheets/{id}/grades", GradeController::list);
+             config.routes.post("/api/sheets/{id}/grades/retire", GradeController::retire);
++            config.routes.post("/api/sheets/{id}/grades/merge", Rollup.tracked(GradeController::merge));
+             config.routes.get("/api/sheets/{id}/rates", RateController::list);
+             config.routes.post("/api/sheets/{id}/rates", Rollup.tracked(RateController::set));
+             config.routes.post("/api/sheets/{id}/import-rates", RateController::importRates);
+diff --git a/src/main/java/net/officefloor/hq/app/GradeController.java b/src/main/java/net/officefloor/hq/app/GradeController.java
+index b197fa96..5859169a 100644
+--- a/src/main/java/net/officefloor/hq/app/GradeController.java
++++ b/src/main/java/net/officefloor/hq/app/GradeController.java
+@@ -3,11 +3,13 @@ package net.officefloor.hq.app;
+ import io.javalin.http.BadRequestResponse;
+ import io.javalin.http.ConflictResponse;
+ import io.javalin.http.Context;
++import io.javalin.http.ForbiddenResponse;
+ 
+ import java.sql.Connection;
+ import java.sql.PreparedStatement;
+ import java.sql.ResultSet;
+ import java.sql.SQLException;
++import java.time.LocalDate;
+ import java.util.ArrayList;
+ import java.util.HashSet;
+ import java.util.List;
+@@ -73,6 +75,87 @@ public final class GradeController {
+         }
+     }
+ 
++    /** The request body of a merge: the grade merged and the grade it is merged into. */
++    public record MergeBody(String from, String into) {
++    }
++
++    /** How a merge went: how many people were given the other grade. */
++    public record Merged(int merged) {
++    }
++
++    /**
++     * POST /api/sheets/{id}/grades/merge — a steward merges a grade into another: every person whose
++     * grade in force on the sheet's today is the merged grade is given the other from the sheet's today,
++     * in list order, exactly as the person form would (their version moves on; a PERSON_EDITED line
++     * followed by their rollup lines). Refused when the grades are the same, either is not a grade, the
++     * grade merged into is retired, or the user is not a steward. Holds the sheet's rollup lock while
++     * it runs.
++     */
++    public static void merge(Context ctx) throws SQLException {
++        String user = SheetController.user(ctx);
++        String sheet = SheetController.sheetId(ctx);
++        MergeBody body = ctx.bodyAsClass(MergeBody.class);
++        String from = body == null || body.from() == null ? "" : body.from().trim();
++        String into = body == null || body.into() == null ? "" : body.into().trim();
++        if (!GRADES.contains(from) || !GRADES.contains(into)) {
++            throw new BadRequestResponse("the grades must be A, B or C");
++        }
++        if (from.equals(into)) {
++            throw new BadRequestResponse("a grade cannot be merged into itself");
++        }
++        synchronized (Rollup.lock(sheet)) {
++            try (Connection c = Database.dataSource().getConnection()) {
++                LocalDate today = SheetController.today(c, sheet); // refuses a sheet that was never loaded
++                if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
++                    throw new ForbiddenResponse("only a steward may merge grades");
++                }
++                requireActive(c, sheet, into);
++                List<Long> ordered = new ArrayList<>();
++                try (PreparedStatement ps = c.prepareStatement(
++                        "SELECT id FROM person WHERE sheet_id = ? ORDER BY list_order, id")) {
++                    ps.setString(1, sheet);
++                    try (ResultSet rs = ps.executeQuery()) {
++                        while (rs.next()) {
++                            ordered.add(rs.getLong(1));
++                        }
++                    }
++                }
++                List<String> lines = new ArrayList<>();
++                lines.add("GRADE_MERGED sheet=" + sheet + " by=" + user + " from=" + from + " into=" + into);
++                int merged = 0;
++                c.setAutoCommit(false);
++                try {
++                    for (long personId : ordered) {
++                        if (!from.equals(PersonController.person(c, sheet, personId).grade())) {
++                            continue;
++                        }
++                        Rollup.Snapshot before = Rollup.snapshot(c, sheet);
++                        try (PreparedStatement ps = c.prepareStatement(
++                                "UPDATE person SET version = version + 1 WHERE id = ? AND sheet_id = ?")) {
++                            ps.setLong(1, personId);
++                            ps.setString(2, sheet);
++                            ps.executeUpdate();
++                        }
++                        PersonController.recordGrade(c, sheet, personId, into, today);
++                        PersonController.Person saved = PersonController.person(c, sheet, personId);
++                        lines.add("PERSON_EDITED sheet=" + sheet + " by=" + user + " name=" + saved.name()
++                                + " grade=" + saved.grade());
++                        lines.addAll(Rollup.lines(sheet, user, before, Rollup.snapshot(c, sheet)));
++                        merged++;
++                    }
++                    c.commit();
++                } catch (RuntimeException | SQLException e) {
++                    c.rollback();
++                    throw e;
++                } finally {
++                    c.setAutoCommit(true);
++                }
++                lines.forEach(Audit::record);
++                ctx.json(new Merged(merged));
++            }
++        }
++    }
++
+     static List<Grade> grades(Connection c, String sheet) throws SQLException {
+         Set<String> retired = retired(c, sheet);
+         List<Grade> out = new ArrayList<>();
