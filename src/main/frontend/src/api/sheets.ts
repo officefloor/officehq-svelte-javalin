@@ -101,3 +101,14 @@ export function compareSnapshots(id: string, from: string, to: string): Promise<
   const q = new URLSearchParams({ from, to });
   return getJson<SnapshotLine[]>(`/api/sheets/${encodeURIComponent(id)}/snapshots/compare?${q}`);
 }
+
+/** Another sheet's per-grade due-totals in cents, each as its own summary shows them; `exists` is
+ *  false (no figures) for a sheet that was never started. */
+export interface SheetComparison {
+  exists: boolean;
+  gradeDue: Record<string, number>;
+}
+
+export function compareSheet(id: string, other: string): Promise<SheetComparison> {
+  return getJson<SheetComparison>(`/api/sheets/${encodeURIComponent(id)}/compare?${new URLSearchParams({ other })}`);
+}

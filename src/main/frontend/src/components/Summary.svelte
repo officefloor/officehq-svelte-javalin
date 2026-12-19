@@ -4,6 +4,8 @@
   import { GRADES, type Grade, type Person } from '../api/people';
   import type { Period } from '../api/periods';
   import { voidReasons } from '../state/voidReasons.svelte';
+  import { session } from '../state/session.svelte';
+  import { compareSheet, type SheetComparison } from '../api/sheets';
 
   let { people, periods, statuses, tagDue, monthDue, gradeToday, personDue, personActive, periodDue, reviewLateCount }: {
     /** Everyone on the sheet, retired or not, with their claims. */
@@ -33,6 +35,35 @@
     const on = people.filter((p) => p.retiredFrom === null && gradeToday(p) === g);
     return { grade: g, count: on.length, active: on.filter(personActive).length, due: on.reduce((sum, p) => sum + (personDue(p) ?? 0), 0) };
   }));
+
+  // The sheet comparison: the other sheet's per-grade figures, fetched when Compare is pressed, for
+  // the sheet that was showing then.
+  let compareId = $state('');
+  let compared = $state<{ sheet: string; result: SheetComparison } | null>(null);
+  let compareError = $state('');
+  let comparing = $state(false);
+
+  // One line per grade of this sheet: its summary due-total, then the other sheet's (0.00 for a
+  // grade no one is on there); no lines for a sheet that does not exist.
+  let compareLines = $derived(compared && compared.sheet === session.sheet && compared.result.exists
+    ? grades.map((g) => `${g.grade} ${fig(money(g.due))} ${fig(money(compared!.result.gradeDue[g.grade] ?? 0))}`)
+    : []);
+
+  async function compare(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (comparing) return;
+    compareError = '';
+    compared = null;
+    comparing = true;
+    const sheet = session.sheet;
+    try {
+      compared = { sheet, result: await compareSheet(sheet, compareId.trim()) };
+    } catch {
+      compareError = 'Could not compare the sheets.';
+    } finally {
+      comparing = false;
+    }
+  }
 
   // Per period id: its due-total minus that of the period before it by start date; null for the
   // earliest.
@@ -65,6 +96,17 @@
       {/each}
     </tbody>
   </table>
+  <form data-testid="compare-form" onsubmit={compare}>
+    <label>
+      Compare with sheet
+      <input data-testid="compare-sheet" bind:value={compareId} oninput={() => (compareError = '')} />
+    </label>
+    <button type="submit" data-testid="compare" disabled={comparing}>Compare</button>
+    {#if compareError}<p data-testid="compare-error" role="alert">{compareError}</p>{/if}
+    <ul>
+      {#each compareLines as line (line)}<li data-testid="compare-line">{line}</li>{/each}
+    </ul>
+  </form>
   {#if periods.length > 0}
     <table>
       <thead><tr><th>Period</th><th>Due</th><th>Change</th></tr></thead>

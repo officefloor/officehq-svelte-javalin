@@ -289,6 +289,36 @@ public final class SheetController {
                 Rollup.trimmedSum(tree.overdue), gradeDue, statusCounts, tree.due, tree.overdue, tree.keys));
     }
 
+    /**
+     * GET /api/sheets/{id}/compare?other=X — another sheet's per-grade due-totals, each as its own
+     * summary shows them (as it stands now, or as it stood at the end of the request's as-of date);
+     * {@code exists} is false (and there are no figures) for a sheet that was never started.
+     */
+    public static void compare(Context ctx) throws SQLException {
+        user(ctx);
+        sheetId(ctx);
+        String other = ctx.queryParam("other");
+        other = other == null ? "" : other.trim();
+        java.util.Map<String, Long> gradeDue = new java.util.LinkedHashMap<>();
+        boolean exists = false;
+        if (!other.isEmpty()) {
+            try (Connection c = Database.dataSource().getConnection()) {
+                try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM sheet WHERE id = ?")) {
+                    ps.setString(1, other);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        exists = rs.next();
+                    }
+                }
+                if (exists) {
+                    TREE_GRADES.forEach(g -> gradeDue.put(g, 0L));
+                    LocalDate asOf = asOf(ctx);
+                    breakdown(c, other, asOf, figures(c, other, asOf), gradeDue, new java.util.HashMap<>());
+                }
+            }
+        }
+        ctx.json(Map.of("exists", exists, "gradeDue", gradeDue));
+    }
+
     /** A sheet's figures as it shows them now, or as it stood at the end of an as-of date. */
     private static Rollup.Snapshot figures(Connection c, String sheet, LocalDate asOf) throws SQLException {
         if (asOf == null) {
