@@ -1,0 +1,130 @@
+diff --git a/src/main/frontend/src/api/claims.ts b/src/main/frontend/src/api/claims.ts
+index fa54a8b6..861af778 100644
+--- a/src/main/frontend/src/api/claims.ts
++++ b/src/main/frontend/src/api/claims.ts
+@@ -56,8 +56,7 @@ export interface Claim {
+   remindedOn: string | null;
+   /** Whether a steward waived the claim's late charge: a waived claim bears none from then on. */
+   waived: boolean;
+-  /** Whether the claim is held: an OPEN or PENDING held claim not bound by a statement counts in no
+-   *  live total, as a held person's claims do. */
++  /** Whether the claim is held: a held claim still counts in every total. */
+   held: boolean;
+   /** The grace days in force on its date for the grade its person has in force on its date (0 for
+    *  none): it is overdue only once its due-by plus them is before the sheet's today. */
+diff --git a/src/main/frontend/src/api/people.ts b/src/main/frontend/src/api/people.ts
+index 201035da..e2fd2922 100644
+--- a/src/main/frontend/src/api/people.ts
++++ b/src/main/frontend/src/api/people.ts
+@@ -28,8 +28,8 @@ export function nameWithGrade(p: Person, date: string): string {
+   return `${p.name} (${gradeOn(p.grades, date) ?? p.grade})`;
+ }
+ 
+-/** A hold of a person: from a date to an optional to-date (inclusive). Their OPEN and PENDING
+- *  claims dated within it count in no live total, unless a statement binds them. */
++/** A hold of a person: from a date to an optional to-date (inclusive). While a hold is in
++ *  force on the sheet's today the person gets no cut of the pools; their claims still count in every total. */
+ export interface Hold {
+   /** YYYY-MM-DD. */
+   from: string;
+@@ -119,18 +119,18 @@ export function retiredOn(p: Person, today: string): boolean {
+ }
+ 
+ /** The person's claims that count in the live totals on the sheet's today: OPEN, PENDING and SETTLED
+- *  ones, less the deferred ones and the OPEN and PENDING ones not bound by a statement that are held,
+- *  or dated within one of the person's holds, or are the person's once today reaches their retirement date. */
++ *  ones, less the deferred ones and the OPEN and PENDING ones not bound by a statement once today reaches
++ *  the person's retirement date. A hold (the person's or the claim's) takes no claim out of any total: it
++ *  only takes the person's cut of the pools. */
+ export function liveClaims(p: Person, today: string): Claim[] {
+   const retired = retiredOn(p, today);
+   return p.claims.filter((c) => !deferred(c, today) && (c.status === 'SETTLED' || c.stated
+-    || !((c.status === 'OPEN' || c.status === 'PENDING') && (retired || c.held || p.holds.some((h) => holdCovers(h, c.date))))));
++    || !((c.status === 'OPEN' || c.status === 'PENDING') && retired)));
+ }
+ 
+-/** A person's claims that count toward claimed on the sheet's today: as liveClaims, except that a hold
+- *  (the person's or the claim's) does not take a claim out — only the due figures leave while held. */
++/** A person's claims that count toward claimed on the sheet's today: as liveClaims (a hold takes none out). */
+ export function claimedClaims(p: Person, today: string): Claim[] {
+-  return liveClaims({ ...p, holds: [], claims: p.claims.map((c) => (c.held ? { ...c, held: false } : c)) }, today);
++  return liveClaims(p, today);
+ }
+ 
+ /** How many days up to and including the sheet's today a claim's date may lie in for the person to be active. */
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index ff3cd8d8..6c13b3b9 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -50,8 +50,7 @@ public final class ClaimController {
+      * The comments are the claim's comments, oldest first, each as {@code <user> on <date>: <text>} (see {@link #addComment}).
+      * The edited-by is the user who last edited the claim (its form or its row's amount entry); null when never
+      * edited. Like its opener, that user may not settle or approve it.
+-     * Held is whether the claim is held (see {@link #hold}): an OPEN or PENDING held claim not bound by a
+-     * statement counts in no live total, as a held person's claims do.
++     * Held is whether the claim is held (see {@link #hold}): a held claim still counts in every total.
+      * The settle batch is the number of the bulk settle that settled it (or made it PENDING); null
+      * when it was settled one at a time, or never settled (see {@link #bulkSettle}).
+      * The lines are the claim's lines, in the order added, each as {@code <label> <qty> x <unit>} (see
+@@ -1169,9 +1168,8 @@ public final class ClaimController {
+ 
+     /**
+      * POST /api/sheets/{id}/claims/{claimId}/hold — toggles an OPEN or PENDING claim's hold: a claim not
+-     * held is held (CLAIM_HELD), a held one released (CLAIM_RELEASED). While held, the claim counts in
+-     * no live total, as a held person's claims do, unless a statement binds it (its bound figure stays
+-     * in). Refused (409), writing nothing, for a claim in any other status.
++     * held is held (CLAIM_HELD), a held one released (CLAIM_RELEASED). A held claim still counts in
++     * every total. Refused (409), writing nothing, for a claim in any other status.
+      */
+     public static void hold(Context ctx) throws SQLException {
+         String user = SheetController.user(ctx);
+diff --git a/src/main/java/net/officefloor/hq/app/PersonController.java b/src/main/java/net/officefloor/hq/app/PersonController.java
+index 9d178167..ba458195 100644
+--- a/src/main/java/net/officefloor/hq/app/PersonController.java
++++ b/src/main/java/net/officefloor/hq/app/PersonController.java
+@@ -807,8 +807,8 @@ public final class PersonController {
+     /**
+      * POST /api/sheets/{id}/people/{personId}/hold — add a hold to a person, from a date (the sheet's
+      * today when blank) to an optional to-date (inclusive). A person may have several holds; a hold ends
+-     * on its to-date. Their OPEN and PENDING claims dated within a hold count in no live total, unless
+-     * bound by a statement; their other claims still do. Refused (400) for a to-date before the from-date.
++     * on its to-date. Their claims still count in every total; while a hold
++     * is in force on the sheet's today the person gets no cut of the pools (see PoolController). Refused (400) for a to-date before the from-date.
+      */
+     public static void hold(Context ctx) throws SQLException {
+         String user = SheetController.user(ctx);
+@@ -1164,8 +1164,10 @@ public final class PersonController {
+     }
+ 
+     /** Whether a claim of a person counts in the live totals: OPEN, PENDING and SETTLED claims do, but an
+-     *  OPEN or PENDING claim that is held, or dated within one of the person's holds, does not, unless a statement binds it,
+-     *  and a deferred claim does not at all. */
++     *  OPEN or PENDING claim of a retired person does not, unless a statement binds it, and a deferred claim
++     *  does not at all. A hold (the person's or the claim's) no longer takes a claim out of any total: it
++     *  only takes the person's cut of the pools (see PoolController). The holds are kept in the signature
++     *  for the callers. */
+     static boolean countsLive(ClaimController.Claim claim, List<Hold> holds, boolean retired) {
+         if (claim.deferred()) {
+             return false;
+@@ -1176,7 +1178,7 @@ public final class PersonController {
+         if (!claim.status().equals("OPEN") && !claim.status().equals("PENDING")) {
+             return false;
+         }
+-        return claim.stated() || (!retired && !claim.held() && holds.stream().noneMatch(h -> h.covers(claim.date())));
++        return claim.stated() || !retired;
+     }
+ 
+     /** Whether a claim of a person counts toward claimed: as {@link #countsLive}, except that a hold
+diff --git a/src/main/java/net/officefloor/hq/app/StatementController.java b/src/main/java/net/officefloor/hq/app/StatementController.java
+index 1dee3940..0e11073f 100644
+--- a/src/main/java/net/officefloor/hq/app/StatementController.java
++++ b/src/main/java/net/officefloor/hq/app/StatementController.java
+@@ -19,7 +19,7 @@ import java.util.Map;
+ 
+ /**
+  * Statements taken for a person. Taking one records the person's due-total at that moment and binds
+- * every claim of theirs that counts (see PersonController.countsLive: an OPEN claim dated within a hold of theirs, or of a person whose retirement date today has reached, does not, unless already bound) to the due it shows then, late charge and floor included (a claim already bound keeps its bound figure); a claim that does
++ * every claim of theirs that counts (see PersonController.countsLive: an OPEN claim of a person whose retirement date today has reached does not, unless already bound) to the due it shows then, late charge and floor included (a claim already bound keeps its bound figure); a claim that does
+  * not count is unbound. A bound claim shows and totals its bound figure, whatever later rate or grade
+  * changes, or a later sheet's today, would make it, until the person's next statement. A settled claim's fixed figure is
+  * unaffected.
