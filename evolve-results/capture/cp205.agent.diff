@@ -1,0 +1,253 @@
+diff --git a/src/main/frontend/src/api/plans.ts b/src/main/frontend/src/api/plans.ts
+index 3420456a..70936c8b 100644
+--- a/src/main/frontend/src/api/plans.ts
++++ b/src/main/frontend/src/api/plans.ts
+@@ -15,6 +15,13 @@ export interface Plan {
+   nextDates: string;
+   /** Whether the plan is paused now. */
+   paused: boolean;
++  /** The plan's amount changes, oldest first: the sheet's today each was made on and the new amount. */
++  changes: PlanChange[];
++}
++
++export interface PlanChange {
++  date: string;
++  amount: string;
+ }
+ 
+ export interface PlanInput {
+@@ -54,3 +61,8 @@ export function pausePlan(sheet: string, planId: number): Promise<Plan[]> {
+ export function resumePlan(sheet: string, planId: number): Promise<Plan[]> {
+   return postJson<Plan[]>(`${base(sheet)}/plans/${planId}/resume`, {});
+ }
++
++/** Change a plan's amount as of the sheet's today; answers the sheet's plans. A bad amount is refused (400). */
++export function changePlanAmount(sheet: string, planId: number, amount: string): Promise<Plan[]> {
++  return postJson<Plan[]>(`${base(sheet)}/plans/${planId}/amount`, { amount });
++}
+diff --git a/src/main/frontend/src/components/Plans.svelte b/src/main/frontend/src/components/Plans.svelte
+index 8bba2d06..cae188db 100644
+--- a/src/main/frontend/src/components/Plans.svelte
++++ b/src/main/frontend/src/components/Plans.svelte
+@@ -3,7 +3,7 @@
+   import { session } from '../state/session.svelte';
+   import { AMOUNT } from '../api/claims';
+   import { DATE } from '../api/rates';
+-  import { addPlan, pausePlan, resumePlan, type Plan } from '../api/plans';
++  import { addPlan, changePlanAmount, pausePlan, resumePlan, type Plan } from '../api/plans';
+ 
+   let { personId, plans, onchange }: {
+     personId: number;
+@@ -25,6 +25,27 @@
+   /** The refusal of the last pause or resume, by plan id. */
+   let rowErrors: Record<number, string> = $state({});
+   let busy = $state(false);
++  /** The amount typed into each plan's amount entry, by plan id. */
++  let newAmounts: Record<number, string> = $state({});
++
++  async function saveAmount(pl: Plan): Promise<void> {
++    if (busy) return;
++    rowErrors = { ...rowErrors, [pl.id]: '' };
++    const value = (newAmounts[pl.id] ?? '').trim();
++    if (!AMOUNT.test(value)) {
++      rowErrors = { ...rowErrors, [pl.id]: 'The amount must be a number of 0.00 or more, with up to two decimals.' };
++      return;
++    }
++    busy = true;
++    try {
++      onchange(await changePlanAmount(sheet, pl.id, value));
++      newAmounts = { ...newAmounts, [pl.id]: '' };
++    } catch {
++      rowErrors = { ...rowErrors, [pl.id]: 'Could not change this plan\'s amount.' };
++    } finally {
++      busy = false;
++    }
++  }
+ 
+   async function setPaused(pl: Plan, pause: boolean): Promise<void> {
+     if (busy) return;
+@@ -102,6 +123,26 @@
+         paused <span data-testid="plan-paused">{pl.paused ? 'yes' : 'no'}</span>
+         <button type="button" data-testid="plan-pause" disabled={busy} onclick={() => setPaused(pl, true)}>Pause</button>
+         <button type="button" data-testid="plan-resume" disabled={busy} onclick={() => setPaused(pl, false)}>Resume</button>
++        <label>
++          New amount
++          <input
++            data-testid="plan-amount"
++            inputmode="decimal"
++            value={newAmounts[pl.id] ?? ''}
++            oninput={(e) => {
++              newAmounts = { ...newAmounts, [pl.id]: e.currentTarget.value };
++              rowErrors = { ...rowErrors, [pl.id]: '' };
++            }}
++          />
++        </label>
++        <button type="button" data-testid="plan-amount-save" disabled={busy} onclick={() => saveAmount(pl)}>Save amount</button>
++        {#if pl.changes.length > 0}
++          <ul data-testid="plan-changes">
++            {#each pl.changes as ch, i (i)}
++              <li data-testid="plan-change-line">{ch.date} amount={ch.amount}</li>
++            {/each}
++          </ul>
++        {/if}
+         {#if rowErrors[pl.id]}<p data-testid="plan-error" role="alert">{rowErrors[pl.id]}</p>{/if}
+       </li>
+     {/each}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 3a981349..0fc9b693 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -155,6 +155,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/plans/generate", Rollup.tracked(PlanController::generate));
+             config.routes.post("/api/sheets/{id}/plans/{planId}/pause", Rollup.tracked(PlanController::pause));
+             config.routes.post("/api/sheets/{id}/plans/{planId}/resume", Rollup.tracked(PlanController::resume));
++            config.routes.post("/api/sheets/{id}/plans/{planId}/amount", Rollup.tracked(PlanController::changeAmount));
+             config.routes.get("/api/sheets/{id}/templates", TemplateController::list);
+             config.routes.post("/api/sheets/{id}/templates", Rollup.tracked(TemplateController::save));
+             config.routes.get("/api/sheets/{id}/periods", PeriodController::list);
+diff --git a/src/main/java/net/officefloor/hq/app/PlanController.java b/src/main/java/net/officefloor/hq/app/PlanController.java
+index 0bd905b2..b9a046df 100644
+--- a/src/main/java/net/officefloor/hq/app/PlanController.java
++++ b/src/main/java/net/officefloor/hq/app/PlanController.java
+@@ -45,10 +45,19 @@ public final class PlanController {
+      * A plan as the front end sees it; generated is how many claims it has made so far; nextDates its
+      * first five plan dates after the sheet's today and on or before its end, comma and space separated,
+      * paused dates left out (none while paused); paused whether it is paused now. pauses are the
+-     * plan's pause spans, used on the server only.
++     * plan's pause spans, used on the server only; changes its amount changes, oldest first.
+      */
+     public record Plan(long id, long personId, String amount, String start, Integer every, Integer day, String end, int generated,
+-            String nextDates, boolean paused, @com.fasterxml.jackson.annotation.JsonIgnore List<Pause> pauses) {
++            String nextDates, boolean paused, @com.fasterxml.jackson.annotation.JsonIgnore List<Pause> pauses,
++            List<Change> changes) {
++    }
++
++    /** A change of a plan's amount: the sheet's today it was made on and the new amount. */
++    public record Change(String date, String amount) {
++    }
++
++    /** The request body of an amount change. */
++    public record AmountBody(String amount) {
+     }
+ 
+     /** A pause span: from the day paused, up to (not including) the day resumed, or open when null. */
+@@ -212,6 +221,56 @@ public final class PlanController {
+         pauseOrResume(ctx, false);
+     }
+ 
++    /**
++     * POST /api/sheets/{id}/plans/{planId}/amount — change a plan's amount as of the sheet's today:
++     * the claims generated from then on take the new amount, those already generated keep theirs.
++     * Refused (400), writing nothing, for an amount that is not a number of 0.00 or more with up to
++     * two decimals; (404) for a plan not on the sheet. Answers the sheet's plans.
++     */
++    public static void changeAmount(Context ctx) throws SQLException {
++        String user = SheetController.user(ctx);
++        String sheet = SheetController.sheetId(ctx);
++        long planId = ctx.pathParamAsClass("planId", Long.class).get();
++        AmountBody body = ctx.bodyAsClass(AmountBody.class);
++        String raw = body == null || body.amount() == null ? "" : body.amount().trim();
++        if (!AMOUNT.matcher(raw).matches()) {
++            throw new BadRequestResponse("the amount must be a number of 0.00 or more with up to two decimals");
++        }
++        BigDecimal amount = new BigDecimal(raw).setScale(2);
++        try (Connection c = Database.dataSource().getConnection()) {
++            Plan plan = plans(c, sheet).stream().filter(p -> p.id() == planId).findFirst()
++                    .orElseThrow(() -> new NotFoundResponse("no such plan"));
++            LocalDate today = SheetController.today(c, sheet);
++            String name = personName(c, sheet, plan.personId());
++            c.setAutoCommit(false);
++            try {
++                try (PreparedStatement ps = c.prepareStatement("UPDATE plan SET amount = ? WHERE id = ? AND sheet_id = ?")) {
++                    ps.setBigDecimal(1, amount);
++                    ps.setLong(2, planId);
++                    ps.setString(3, sheet);
++                    ps.executeUpdate();
++                }
++                try (PreparedStatement ps = c.prepareStatement(
++                        "INSERT INTO plan_change (sheet_id, plan_id, changed_on, amount) VALUES (?, ?, ?, ?)")) {
++                    ps.setString(1, sheet);
++                    ps.setLong(2, planId);
++                    ps.setDate(3, Date.valueOf(today));
++                    ps.setBigDecimal(4, amount);
++                    ps.executeUpdate();
++                }
++                c.commit();
++            } catch (RuntimeException | SQLException e) {
++                c.rollback();
++                throw e;
++            } finally {
++                c.setAutoCommit(true);
++            }
++            Audit.record("PLAN_CHANGED sheet=" + sheet + " by=" + user + " name=" + name + " start=" + plan.start()
++                    + " amount=" + amount.toPlainString());
++            ctx.json(plans(c, sheet));
++        }
++    }
++
+     private static void pauseOrResume(Context ctx, boolean pause) throws SQLException {
+         String user = SheetController.user(ctx);
+         String sheet = SheetController.sheetId(ctx);
+@@ -326,6 +385,7 @@ public final class PlanController {
+         for (String sql : List.of(
+                 "DELETE FROM plan_made WHERE sheet_id = ? AND plan_id IN (SELECT id FROM plan WHERE person_id = ?)",
+                 "DELETE FROM plan_pause WHERE sheet_id = ? AND plan_id IN (SELECT id FROM plan WHERE person_id = ?)",
++                "DELETE FROM plan_change WHERE sheet_id = ? AND plan_id IN (SELECT id FROM plan WHERE person_id = ?)",
+                 "DELETE FROM plan WHERE sheet_id = ? AND person_id = ?")) {
+             try (PreparedStatement ps = c.prepareStatement(sql)) {
+                 ps.setString(1, sheet);
+@@ -359,7 +419,8 @@ public final class PlanController {
+                 while (rs.next()) {
+                     out.add(new Plan(rs.getLong(1), rs.getLong(2), rs.getBigDecimal(3).setScale(2).toPlainString(),
+                             rs.getDate(4).toLocalDate().toString(), rs.getObject(5, Integer.class),
+-                            rs.getObject(6, Integer.class), rs.getDate(7).toLocalDate().toString(), rs.getInt(8), "", false, new ArrayList<>()));
++                            rs.getObject(6, Integer.class), rs.getDate(7).toLocalDate().toString(), rs.getInt(8), "", false, new ArrayList<>(),
++                            List.of()));
+                 }
+             }
+         }
+@@ -378,15 +439,26 @@ public final class PlanController {
+                 }
+             }
+         }
++        java.util.Map<Long, List<Change>> changes = new java.util.HashMap<>();
++        try (PreparedStatement ps = c.prepareStatement(
++                "SELECT plan_id, changed_on, amount FROM plan_change WHERE sheet_id = ? ORDER BY id")) {
++            ps.setString(1, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                while (rs.next()) {
++                    changes.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(new Change(
++                            rs.getDate(2).toLocalDate().toString(), rs.getBigDecimal(3).setScale(2).toPlainString()));
++                }
++            }
++        }
+         LocalDate today = SheetController.today(c, sheet);
+         List<Plan> shown = new ArrayList<>();
+         for (Plan p : out) {
+             List<Pause> ps = pauses.getOrDefault(p.id(), List.of());
+             boolean paused = ps.stream().anyMatch(x -> x.resumedOn() == null);
+             Plan withPauses = new Plan(p.id(), p.personId(), p.amount(), p.start(), p.every(), p.day(), p.end(),
+-                    p.generated(), "", paused, ps);
++                    p.generated(), "", paused, ps, List.of());
+             shown.add(new Plan(p.id(), p.personId(), p.amount(), p.start(), p.every(), p.day(), p.end(), p.generated(),
+-                    nextDates(withPauses, today), paused, ps));
++                    nextDates(withPauses, today), paused, ps, changes.getOrDefault(p.id(), List.of())));
+         }
+         return shown;
+     }
+diff --git a/src/main/resources/db/migration/V110__plan_change.sql b/src/main/resources/db/migration/V110__plan_change.sql
+new file mode 100644
+index 00000000..0bc33386
+--- /dev/null
++++ b/src/main/resources/db/migration/V110__plan_change.sql
+@@ -0,0 +1,10 @@
++-- A plan's amount can be changed. Each change is a row: the sheet's today it was made on and the
++-- new amount. plan.amount holds the amount in effect now, used for the claims generated from then
++-- on; claims already generated keep theirs.
++CREATE TABLE plan_change (
++    id BIGINT AUTO_INCREMENT PRIMARY KEY,
++    sheet_id VARCHAR(200) NOT NULL REFERENCES sheet (id),
++    plan_id BIGINT NOT NULL REFERENCES plan (id),
++    changed_on DATE NOT NULL,
++    amount DECIMAL(19, 2) NOT NULL
++);
