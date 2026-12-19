@@ -1,0 +1,64 @@
+{
+  "checkpoint": 229,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp229_grades-editable",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Grades can be added (an entry and a button; GRADE_ADDED grade=<grade>): a code of one to three\ncapital letters not yet a grade; anything else is refused. A new grade appears in every grade\nselect, the summary, the rates and the rate calendar.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nGrades can be added (an entry and a button; GRADE_ADDED grade=<grade>): a code of one to three\ncapital letters not yet a grade; anything else is refused. A new grade appears in every grade\nselect, the summary, the rates and the rate calendar.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "929589bc9033f4ce0e2e811a57119d3258cf2510",
+  "reset_sha": "",
+  "preagent_sha": "afbcc5e06b69406f16c8040f30f33b0031cb869b",
+  "prev_sha": "afbcc5e06b69406f16c8040f30f33b0031cb869b",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.9660368,
+    "input_tokens": 90,
+    "output_tokens": 23890,
+    "cache_read_tokens": 3342464,
+    "cache_creation_tokens": 102423,
+    "num_turns": 45,
+    "duration_ms": 631997,
+    "duration_api_ms": 277832,
+    "model": "claude-opus-5-5",
+    "session_id": "d1b6d4f9-830d-4b42-8c6d-fc90df72f0de",
+    "stop_reason": "success",
+    "result_text": "You can now add grades to a sheet, and all 4 tests in `bin/e2e` pass. `svelte-check` reports no errors.\n\n**How it works.** The Grades section has a new entry (`grade-add-code`) and an \"Add grade\" button (`grade-add`). The typed code is trimmed first, so `\" XY \"` is accepted as `XY`. It must be one to three capital letters and not already a grade; otherwise it's refused with `grade-error`, and nothing is stored or written to the audit file. The error clears when you type again. An accepted grade is stored for that sheet and writes `GRADE_ADDED sheet=<id> by=<user> grade=<code>`. Every sheet still has A, B and C, and added grades are listed after them in the order they were added.\n\n**Where new grades appear.** Every grade select (person form, quick-add, inline edit, bulk grade, rate form, rate preview, retire, merge), the summary, the current rates and the rate calendar. They also show in the consolidated tree totals and the per-grade settings fields.\n\n**Changes:**\n- **Database:** migration `V122__sheet_grades` adds a `sheet_grade` table for added grades. It also widens every grade column to three letters and drops the old checks that only allowed A, B or C.\n- **Server:** the hard-coded A/B/C lists are gone. People, rates, rate import, bulk grade, merge, retire, settings and the tree totals now check against the sheet's own grades. Cloning a sheet copies its added grades.\n- **Front end:** the fixed grade list is replaced by one shared list, `state/grades.svelte.ts`, which the Grades section loads and updates. A grade code is now any string rather than only `'A' | 'B' | 'C'`.\n\nTwo choices I made that the request didn't specify:\n- **Lowercase is refused, not converted.** The test expects `dd` to be refused. The existing default-grade setting still uppercases what you type, so `d` there becomes `D`; it's then checked against the sheet's grades.\n- **Adding a grade doesn't check the viewer, archived or as-of rules itself.** The server's existing checks, which apply to every change, cover it, just as they do for retiring a grade.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.9660368,
+        "num_turns": 45,
+        "duration_ms": 631997,
+        "duration_api_ms": 277832,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp229.agent.jsonl",
+  "agent_diff_file": "cp229.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
