@@ -19,6 +19,7 @@
   import { crewDueCents, type Crew } from '../api/crews';
   import { personCutTotals, type Pool, type PoolMember } from '../api/pools';
   import Summary from './Summary.svelte';
+  import Duplicates from './Duplicates.svelte';
   import ClassicSummary from './ClassicSummary.svelte';
   import Header from './Header.svelte';
   import Consolidated from './Consolidated.svelte';
@@ -1082,6 +1083,7 @@
   personActive={(p) => isActive(p, session.today)}
   reviewLateCount={people.reduce((n, p) => n + p.claims.filter((c) => reviewLate(c, session.today, reviewSla)).length, 0)}
   periodDue={(pd) => periodDueCents(pd, people, rates, floor.dated, lateTerms)} />
+<Duplicates {people} />
 <ClassicSummary {periods} dueTotal={classicDueTotal}
   periodDue={(pd) => classicPeriodDueCents(pd, people, rates, floor.dated, lateTerms)} />
 
