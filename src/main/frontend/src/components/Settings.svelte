@@ -10,6 +10,7 @@
   import { PROOF_KINDS, cents } from '../api/claims';
   import { DATE, PCT } from '../api/rates';
   import { type Grade } from '../api/people';
+  import { downloadCsv } from '../lib/csv';
   import { DAYS, WHOLE, LIMIT, PERM, PERM_ACTIONS, ROLES, ROUNDING_MODES, STANDING, getPolicyVersions, getSettings, saveSettings, setRole, type PermAction, type PolicyVersion, type Settings, type SettingsChange } from '../api/settings';
 
   const sheet = session.sheet;
@@ -25,6 +26,21 @@
       policyShown = await getPolicyVersions(sheet);
     } catch {
       policyError = 'Could not read the policy versions.';
+    }
+  }
+  let policyExportError = $state('');
+
+  /** Download the policy versions as a CSV file, oldest first, each with its claims' count and the
+   *  due of those that count, added up. */
+  async function exportPolicy() {
+    policyExportError = '';
+    try {
+      const versions = await getPolicyVersions(sheet);
+      downloadCsv([['version', 'from', 'key', 'value', 'claims', 'due-total'],
+        ...versions.map((v) => [String(v.version), v.from ?? '', v.key, v.value, String(v.claims), v.dueTotal])],
+        `policy-${sheet}.csv`);
+    } catch {
+      policyExportError = 'Could not export the policy versions.';
     }
   }
   parentSheet.id = null; // until this sheet's settings are read
@@ -563,6 +579,8 @@
     <p>Policy version: <span data-testid="policy-version">{settings.policyVersions.length}</span></p>
     <button type="button" data-testid="policy-show" onclick={showPolicy}>Show policy versions</button>
     {#if policyError}<p data-testid="policy-error" role="alert">{policyError}</p>{/if}
+    <button type="button" data-testid="export-policy" onclick={exportPolicy}>Export policy CSV</button>
+    {#if policyExportError}<p data-testid="export-policy-error" role="alert">{policyExportError}</p>{/if}
     {#if policyShown}
       <ul>
         {#each policyShown as v (v.version)}

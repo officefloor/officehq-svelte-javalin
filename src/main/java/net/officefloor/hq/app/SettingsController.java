@@ -733,9 +733,10 @@ public final class SettingsController {
 
     /**
      * A policy version as shown: its number, its from-date (null: it counts always), the setting saved
-     * with it and its value, and the number of the sheet's claims whose policy version it is.
+     * with it and its value, the number of the sheet's claims whose policy version it is, and the due
+     * of those of them that count in the live totals (see PersonController#countsLive), added up (two decimals).
      */
-    public record PolicyVersion(int version, String from, String key, String value, int claims) {
+    public record PolicyVersion(int version, String from, String key, String value, int claims, String dueTotal) {
     }
 
     /**
@@ -776,11 +777,41 @@ public final class SettingsController {
                     }
                 }
             }
+            BigDecimal[] dues = new BigDecimal[rows.size() + 1];
+            java.util.Arrays.fill(dues, BigDecimal.ZERO.setScale(2));
+            LocalDate today = SheetController.today(c, sheet);
+            Dated floor = floor(c, sheet);
+            StatementController.Late late = StatementController.late(c, sheet);
+            Map<String, List<StatementController.Rate>> rates = StatementController.ratesByGrade(c, sheet);
+            Map<Long, List<PersonController.GradeFrom>> grades = PersonController.gradesByPerson(c, sheet);
+            Map<Long, List<PersonController.Hold>> holds = PersonController.holdsByPerson(c, sheet);
+            java.util.Set<Long> retired = PersonController.retiredOn(c, sheet, today);
+            for (Map.Entry<Long, List<ClaimController.Claim>> e : ClaimController.claimsByPerson(c, sheet).entrySet()) {
+                long person = e.getKey();
+                for (ClaimController.Claim claim : e.getValue()) {
+                    if (!PersonController.countsLive(claim, holds.getOrDefault(person, List.of()), retired.contains(person))) {
+                        continue;
+                    }
+                    BigDecimal figure = StatementController.due(claim, rates, grades.getOrDefault(person, List.of()), floor, late);
+                    if (figure == null) {
+                        continue;
+                    }
+                    LocalDate date = LocalDate.parse(claim.date());
+                    int n = 0;
+                    for (Object[] r : rows) {
+                        LocalDate from = (LocalDate) r[1];
+                        if (from == null || !from.isAfter(date)) {
+                            n++;
+                        }
+                    }
+                    dues[n] = dues[n].add(figure);
+                }
+            }
             List<PolicyVersion> out = new ArrayList<>();
             for (int i = 0; i < rows.size(); i++) {
                 Object[] r = rows.get(i);
                 out.add(new PolicyVersion((Integer) r[0], r[1] == null ? null : r[1].toString(), (String) r[2],
-                        r[3] == null ? "" : (String) r[3], counts[i + 1]));
+                        r[3] == null ? "" : (String) r[3], counts[i + 1], dues[i + 1].setScale(2).toPlainString()));
             }
             ctx.json(out);
         }

@@ -152,13 +152,15 @@ export function getSettings(sheet: string): Promise<Settings> {
 }
 
 /** A policy version as shown: its number, its from-date (null: it counts always), the setting saved
- *  with it and its value, and the number of the sheet's claims whose policy version it is. */
+ *  with it and its value, the number of the sheet's claims whose policy version it is, and the due
+ *  of those of them that count in the live totals, added up (two decimals). */
 export interface PolicyVersion {
   version: number;
   from: string | null;
   key: string;
   value: string;
   claims: number;
+  dueTotal: string;
 }
 
 /** The sheet's policy versions, oldest first. */
