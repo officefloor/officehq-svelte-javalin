@@ -1,0 +1,64 @@
+{
+  "checkpoint": 217,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp217_shared-claims",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A claim can be shared with other people on the sheet: a person select, a share percent (two\ndecimals, more than 0.00) and a button on the claim (CLAIM_SHARED naming the claim, ending\nwith=<person> share=<share>; the claim's own person, a person already holding a share, or shares\ntotalling more than 100.00 are refused; a SETTLED, VOID or DELETED claim cannot be shared). Each\nholder's due-total includes their part: the claim's due times their share divided by 100, rounded\nhalf to even; the claim's own person's due-total counts the claim's due less the holders' parts,\nand each person's settled-total and open-total count the same part. Show the holders on the claim as\n<name> <share>, comma and space separated.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA claim can be shared with other people on the sheet: a person select, a share percent (two\ndecimals, more than 0.00) and a button on the claim (CLAIM_SHARED naming the claim, ending\nwith=<person> share=<share>; the claim's own person, a person already holding a share, or shares\ntotalling more than 100.00 are refused; a SETTLED, VOID or DELETED claim cannot be shared). Each\nholder's due-total includes their part: the claim's due times their share divided by 100, rounded\nhalf to even; the claim's own person's due-total counts the claim's due less the holders' parts,\nand each person's settled-total and open-total count the same part. Show the holders on the claim as\n<name> <share>, comma and space separated.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "a39c6146bdd61526a060d7327d7758658dfbb013",
+  "reset_sha": "",
+  "preagent_sha": "04e9580e59ee60ed0ce9280ded541890044b65da",
+  "prev_sha": "04e9580e59ee60ed0ce9280ded541890044b65da",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 2.2810244000000006,
+    "input_tokens": 92,
+    "output_tokens": 26331,
+    "cache_read_tokens": 3947142,
+    "cache_creation_tokens": 120576,
+    "num_turns": 47,
+    "duration_ms": 847961,
+    "duration_api_ms": 318306,
+    "model": "claude-opus-5-5",
+    "session_id": "b590ee71-cdce-4754-99ea-81b6d0d5795d",
+    "stop_reason": "success",
+    "result_text": "Claims can now be shared with other people on the sheet. `bin/e2e` passes all 4 tests, on two runs in a row.\n\n**What I built**\n- **Stored data:** a new migration, `V117__claim_share.sql`, adds a `claim_share` table holding the claim, the holder and the share percent.\n- **Server:** a new endpoint, `POST /api/sheets/{id}/claims/{claimId}/share`, in `ClaimController.share`, wrapped in `Rollup.tracked`. It writes `CLAIM_SHARED \u2026 with=<person> share=<share>`. It refuses, writing nothing:\n  - a share that isn't more than 0.00 with up to two decimals;\n  - the claim's own person;\n  - a person who already holds a share;\n  - shares adding up to more than 100.00;\n  - a SETTLED, VOID or DELETED claim.\n- **Claims now carry their shares**, so the screen gets them with each claim.\n- **Totals:** each holder gets the claim's due \u00d7 share \u00f7 100, rounded half to even, and the claim's own person loses that part. This applies to due-total and to settled-total / open-total. The same sum is done on the screen (`sharePartsCents` in `api/rates.ts`, used in `People.svelte`) and in `Rollup`, so the ROLLUP and TOTALS audit lines match what's shown. A holder whose grade has no rate shows their part instead of `n/a`.\n- **Screen:** each claim row has a person select, a share field and a Share button, and shows its holders as `Ben 33.33, Cam 33.33`. A refusal shows `claim-error`, which clears when you touch the share fields.\n\n**A separate fix you should know about:** scenario 3 was already failing before I changed anything, and the cause had nothing to do with sharing. The page showed the new sheet's id before that sheet's people and claims had loaded. The test helper took its \"before\" list of claims while it was still empty, then mistook an existing claim for a new one. I added `session.shownSheet`, which the people list sets once its data has loaded, and the \"active sheet\" id now shows only after that. It's a timing change to an existing element, not a change to its value.\n\n**Decisions and gaps:**\n- **Score:** I left it out of the share calculation, because the request only names due, settled and open totals.\n- **Overdue and age-bucket figures** stay with the claim's own person.\n- **Deleted people:** a share held by someone later deleted is ignored rather than causing an error.\n- **Not carried over:** merging people doesn't move their shares to the merged person, and cloning a sheet doesn't copy shares. Say if you want either.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 2.2810244000000006,
+        "num_turns": 47,
+        "duration_ms": 847961,
+        "duration_api_ms": 318306,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp217.agent.jsonl",
+  "agent_diff_file": "cp217.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
