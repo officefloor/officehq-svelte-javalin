@@ -1,0 +1,64 @@
+{
+  "checkpoint": 237,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp237_today-permission",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "The permission matrix gains today: which roles may change the sheet's today (SETTING_CHANGED\nkey=perm-today value=<roles>; blank keeps the standing rule, anyone but a viewer). A change by a\nrole not allowed is refused with the sheet's error.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nThe permission matrix gains today: which roles may change the sheet's today (SETTING_CHANGED\nkey=perm-today value=<roles>; blank keeps the standing rule, anyone but a viewer). A change by a\nrole not allowed is refused with the sheet's error.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "de4bb615e71fb9f5db5f5c13906d620a5f10fea7",
+  "reset_sha": "",
+  "preagent_sha": "6dda01b9fc074cd6a2b39ca5b52e64bf27e6b3cf",
+  "prev_sha": "6dda01b9fc074cd6a2b39ca5b52e64bf27e6b3cf",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.3740042,
+    "input_tokens": 26,
+    "output_tokens": 3736,
+    "cache_read_tokens": 371261,
+    "cache_creation_tokens": 28116,
+    "num_turns": 13,
+    "duration_ms": 232638,
+    "duration_api_ms": 53441,
+    "model": "claude-opus-5-5",
+    "session_id": "b8a16036-cef5-4a59-89a6-d64ee6ad81e5",
+    "stop_reason": "success",
+    "result_text": "The permission matrix now has a \"today\" entry, which controls which roles may change the sheet's today. `bin/e2e` passes all 4 tests in the spec.\n\n- **Server:** I added `today` to the matrix's list of actions in `SettingsController.java`. Its standing rule is `clerk,steward`: anyone but a viewer, and a restricted user counts as a clerk. Saving it writes `SETTING_CHANGED key=perm-today value=<roles>` to the audit file, the same way the other permissions do. When a sheet is cloned, this permission is copied along with the rest.\n- **Refusal:** `SheetController.setToday` now checks this permission before it changes anything. A user whose role isn't allowed gets the sheet's error, and nothing is written to the store or the audit file. The existing rule that a viewer can change nothing still applies on top of this.\n- **Front end:** the Settings permissions section shows the new row automatically (`setting-perm-today` and `setting-perm-today-current`). The only edits were adding `today` to the action list and standing rule in `api/settings.ts`, and to the two lookup tables in `Settings.svelte`.\n\nNo database migration was needed, because the existing permission table stores any action name.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.3740042,
+        "num_turns": 13,
+        "duration_ms": 232638,
+        "duration_api_ms": 53441,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp237.agent.jsonl",
+  "agent_diff_file": "cp237.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

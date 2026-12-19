@@ -1,0 +1,78 @@
+diff --git a/src/main/frontend/src/api/settings.ts b/src/main/frontend/src/api/settings.ts
+index 723c3390..450d3c3b 100644
+--- a/src/main/frontend/src/api/settings.ts
++++ b/src/main/frontend/src/api/settings.ts
+@@ -11,14 +11,14 @@ export type Role = 'clerk' | 'steward' | 'viewer' | 'restricted';
+ export const ROLES: Role[] = ['clerk', 'steward', 'viewer', 'restricted'];
+ 
+ /** The actions of the permission matrix. */
+-export type PermAction = 'open' | 'settle' | 'void' | 'reassign' | 'close' | 'reopen';
++export type PermAction = 'open' | 'settle' | 'void' | 'reassign' | 'close' | 'reopen' | 'today';
+ 
+-export const PERM_ACTIONS: PermAction[] = ['open', 'settle', 'void', 'reassign', 'close', 'reopen'];
++export const PERM_ACTIONS: PermAction[] = ['open', 'settle', 'void', 'reassign', 'close', 'reopen', 'today'];
+ 
+ /** The roles each action has by the standing rule, when its permission is blank. */
+ export const STANDING: Record<PermAction, string> = {
+   open: 'clerk,steward', settle: 'clerk,steward', void: 'clerk,steward', close: 'clerk,steward',
+-  reassign: 'steward', reopen: 'steward',
++  reassign: 'steward', reopen: 'steward', today: 'clerk,steward',
+ };
+ 
+ /** A permission as typed: a comma separated list of roles. */
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index d2da9858..e73e1380 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -54,9 +54,9 @@
+   let noteThresholdTyped = $state(false);
+   let reviewThresholdValue = $state('');
+   let reviewThresholdTyped = $state(false);
+-  const NO_PERMS: Record<PermAction, string> = { open: '', settle: '', void: '', reassign: '', close: '', reopen: '' };
++  const NO_PERMS: Record<PermAction, string> = { open: '', settle: '', void: '', reassign: '', close: '', reopen: '', today: '' };
+   let permValue = $state<Record<PermAction, string>>({ ...NO_PERMS });
+-  let permTyped = $state<Record<PermAction, boolean>>({ open: false, settle: false, void: false, reassign: false, close: false, reopen: false });
++  let permTyped = $state<Record<PermAction, boolean>>({ open: false, settle: false, void: false, reassign: false, close: false, reopen: false, today: false });
+   let graceDaysValue = $state('');
+   let graceDaysTyped = $state(false);
+   let escalateAfterValue = $state('');
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index d8612802..a59c87a2 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -39,7 +39,7 @@ import java.util.regex.Pattern;
+  * is empty, two decimals; none when blank) and the review threshold (dated, like the floor: a claim
+  * whose due is above the one in force on its date goes to REVIEW when opened instead of OPEN, for a
+  * steward to review; two decimals; none when blank) and the
+- * permission matrix (for each of open, settle, void, reassign, close and reopen, the roles that may
++ * permission matrix (for each of open, settle, void, reassign, close, reopen and today, the roles that may
+  * take it, a comma separated list; blank keeps the standing rule, see {@link #STANDING}; not dated)
+  * and the grace days (a whole number of days; when the sheet's today is changed, every open period
+  * whose to-date plus them is before the new today is closed; off when blank; not dated) and the
+@@ -102,10 +102,11 @@ public final class SettingsController {
+     /** The roles a user name may be given; a viewer sees everything and may change nothing. */
+     private static final Set<String> ASSIGNABLE = Set.of(CLERK, STEWARD, VIEWER, RESTRICTED);
+     /** The actions of the permission matrix, in the order they are audited. */
+-    static final List<String> ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen");
++    static final List<String> ACTIONS = List.of("open", "settle", "void", "reassign", "close", "reopen", "today");
+     /** The standing rule: the roles that may take an action whose permission is blank. */
+     private static final Map<String, String> STANDING = Map.of("open", "clerk,steward", "settle", "clerk,steward",
+-            "void", "clerk,steward", "close", "clerk,steward", "reassign", "steward", "reopen", "steward");
++            "void", "clerk,steward", "close", "clerk,steward", "reassign", "steward", "reopen", "steward",
++            "today", "clerk,steward");
+     /** The rounding modes a sheet may have in force (blank: none, then the policy date decides). */
+     static final String HALF_UP = "half-up";
+     static final String HALF_EVEN = "half-even";
+diff --git a/src/main/java/net/officefloor/hq/app/SheetController.java b/src/main/java/net/officefloor/hq/app/SheetController.java
+index 3ee299fc..569c73c7 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetController.java
+@@ -460,6 +460,8 @@ public final class SheetController {
+                 // taken; it is written, in list order, ahead of any period closes and the change's
+                 // rollup lines, once the new today is set (so the sheet as of the day left does not
+                 // yet hold it).
++                // Only a role the permission matrix allows may change the sheet's today.
++                SettingsController.requireAllowed(c, id, user, "today");
+                 LocalDate left = today(c, id);
+                 Rollup.Snapshot leaving = today.equals(left) ? null : Rollup.snapshot(c, id);
+                 try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET today = ? WHERE id = ?")) {
