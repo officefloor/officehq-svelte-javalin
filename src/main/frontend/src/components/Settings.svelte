@@ -557,7 +557,7 @@
     </label>
     <p>Parent sheet (blank: none): <span data-testid="setting-parent-current">{settings.parent ?? ''}</span></p>
     <label>
-      Parent sheet: a grade with no rate in force on a date here takes the parent's, up to three levels up (blank: none)
+      Parent sheet: a grade with no rate in force on a date here takes the parent's, up to three levels up, then a cloned sheet takes the rates of the sheet it was cloned from (blank: none)
       <input data-testid="setting-parent" bind:value={parentValue} onfocus={() => (parentTyped = true)} oninput={() => (parentTyped = true)} />
     </label>
     <p>Fiscal year start month in force: <span data-testid="setting-fiscal-start-month-current">{settings.fiscalStartMonth}</span></p>

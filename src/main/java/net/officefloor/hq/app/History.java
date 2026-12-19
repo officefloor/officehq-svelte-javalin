@@ -307,31 +307,29 @@ public final class History implements org.h2.api.Trigger {
                 ps.setString(2, sheet);
                 ps.executeUpdate();
             }
-            // The sheet's ancestors (its parent, theirs, up to three levels), whose rates its grades fall
-            // back on: each one's row as it stands now, and its rates as they stood at the end of the date
-            // (replayed as the sheet's own rows are), so the view reads its parents' rates too.
-            java.util.Set<String> seen = new java.util.HashSet<>(List.of(sheet));
-            String at = sheet;
-            for (int level = 0; level < 3; level++) {
-                String parent = null;
-                try (PreparedStatement ps = c.prepareStatement(
-                        "SELECT parent_id FROM " + SCHEMA + ".sheet WHERE id = ?")) {
-                    ps.setString(1, at);
-                    try (ResultSet rs = ps.executeQuery()) {
-                        if (rs.next()) {
-                            parent = rs.getString(1);
-                        }
+            // The sheets whose rates its grades fall back on (its parents, then the sheet it was cloned
+            // from and so on; see SettingsController.rateChain): each one's row as it stands now, and its
+            // rates as they stood at the end of the date (replayed as the sheet's own rows are), so the
+            // view reads their rates too.
+            // The walk reads the view's own sheet rows, so the sheet's parent is the one it had then.
+            List<String> chain = new ArrayList<>();
+            String start = sheet;
+            while (start != null && !chain.contains(start)) {
+                chain.add(start);
+                String at = start;
+                for (int level = 0; level < SettingsController.PARENT_LEVELS; level++) {
+                    String parent = column(c, at, "parent_id");
+                    if (parent == null || parent.equals(start) || chain.contains(parent)) {
+                        break;
                     }
+                    chain.add(parent);
+                    copySheet(c, parent, date);
+                    at = parent;
                 }
-                if (parent == null || !seen.add(parent)) {
-                    break;
+                start = column(c, start, "cloned_from");
+                if (start != null && !chain.contains(start)) {
+                    copySheet(c, start, date);
                 }
-                try (Statement st = c.createStatement()) {
-                    String id = "'" + parent.replace("'", "''") + "'";
-                    st.execute("INSERT INTO " + SCHEMA + ".sheet SELECT * FROM PUBLIC.sheet WHERE id = " + id);
-                }
-                replayRates(c, parent, date);
-                at = parent;
             }
             try (Statement st = c.createStatement()) {
                 st.execute("SET SCHEMA " + SCHEMA);
@@ -344,6 +342,26 @@ public final class History implements org.h2.api.Trigger {
     }
 
     /** Replays into {@code ASOF} the sheet's rates as they stood at the end of the date. */
+    /** A column of a sheet's row in the view; null when the sheet is not there. */
+    private static String column(Connection c, String sheet, String column) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT " + column + " FROM " + SCHEMA + ".sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        }
+    }
+
+    /** Copies another sheet's row as it stands now into the view, with its rates as at the end of the date. */
+    private static void copySheet(Connection c, String other, LocalDate date) throws SQLException {
+        try (Statement st = c.createStatement()) {
+            String id = "'" + other.replace("'", "''") + "'";
+            st.execute("INSERT INTO " + SCHEMA + ".sheet SELECT * FROM PUBLIC.sheet WHERE id = " + id);
+        }
+        replayRates(c, other, date);
+    }
+
     private static void replayRates(Connection c, String sheet, LocalDate date) throws SQLException {
         String table = "RATE";
         if (!KEYS.containsKey(table)) {

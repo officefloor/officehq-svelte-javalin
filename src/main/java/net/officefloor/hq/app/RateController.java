@@ -26,7 +26,9 @@ import java.util.regex.Pattern;
  * rates listed here. A claim settled while a rate applied keeps the due it had then (see
  * ClaimController). A sheet with a parent sheet (see SettingsController) lists its parent's rates,
  * and theirs up to three levels up, after its own, each carrying its level (0 for its own): a grade
- * with no rate of its own in force on a date takes the nearest level's that is.
+ * with no rate of its own in force on a date takes the nearest level's that is. A sheet that was
+ * cloned (see SheetCloneController) then lists the rates of the sheet it was cloned from, with that
+ * sheet's parents and source, at the levels after its parents' (see SettingsController.rateChain).
  *
  * A rate saved with a from-date on or after the sheet's today is forward-only: that version applies
  * only to claims added after it was saved (by any path); a claim already on the sheet keeps the
@@ -256,8 +258,7 @@ public final class RateController {
     private static List<Rate> rates(Connection c, String sheet) throws SQLException {
         List<Rate> out = new ArrayList<>();
         List<String> chain = new ArrayList<>();
-        chain.add(sheet);
-        chain.addAll(SettingsController.ancestors(c, sheet, SettingsController.PARENT_LEVELS));
+        chain.addAll(SettingsController.rateChain(c, sheet));
         for (int level = 0; level < chain.size(); level++) {
             java.util.Map<String, List<Earlier>> earlier = new java.util.HashMap<>();
             try (PreparedStatement ps = c.prepareStatement(

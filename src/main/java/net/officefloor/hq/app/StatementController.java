@@ -316,8 +316,7 @@ public final class StatementController {
     static Map<String, List<Rate>> ratesByGrade(Connection c, String sheet) throws SQLException {
         Map<String, List<Rate>> out = new HashMap<>();
         List<String> chain = new ArrayList<>();
-        chain.add(sheet);
-        chain.addAll(SettingsController.ancestors(c, sheet, SettingsController.PARENT_LEVELS));
+        chain.addAll(SettingsController.rateChain(c, sheet));
         for (int level = 0; level < chain.size(); level++) {
             // Older versions by grade and from-date, oldest first, each linked to the one before it.
             Map<String, Rate> older = new HashMap<>();

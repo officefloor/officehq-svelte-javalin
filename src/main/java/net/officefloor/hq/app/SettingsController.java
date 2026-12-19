@@ -773,6 +773,37 @@ public final class SettingsController {
         return out;
     }
 
+    /** The sheet a clone was made from as saved; null when it was not cloned. */
+    static String clonedFrom(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT cloned_from FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        }
+    }
+
+    /**
+     * The sheets whose rates a grade on the sheet is looked for on, nearest first: the sheet itself,
+     * its ancestors (up to {@link #PARENT_LEVELS}), then, for a clone, the sheet it was cloned from
+     * with its own ancestors and source, and so on. Each sheet appears once; a loop stops where it
+     * comes back round.
+     */
+    static List<String> rateChain(Connection c, String sheet) throws SQLException {
+        List<String> out = new ArrayList<>();
+        String at = sheet;
+        while (at != null && !out.contains(at)) {
+            out.add(at);
+            for (String a : ancestors(c, at, PARENT_LEVELS)) {
+                if (!out.contains(a)) {
+                    out.add(a);
+                }
+            }
+            at = clonedFrom(c, at);
+        }
+        return out;
+    }
+
     /** The sheet's escalation gap in days as saved; null when it is off. */
     static Integer escalateAfter(Connection c, String sheet) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT escalate_after FROM sheet WHERE id = ?")) {
