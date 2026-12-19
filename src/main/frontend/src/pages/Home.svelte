@@ -11,6 +11,7 @@
   import VoidReasons from '../components/VoidReasons.svelte';
   import Templates from '../components/Templates.svelte';
   import AuditViewer from '../components/AuditViewer.svelte';
+  import TreeSearch from '../components/TreeSearch.svelte';
 </script>
 
 {#if !session.user}
@@ -28,6 +29,7 @@
       <VoidReasons />
       <Templates />
       <People />
+      <TreeSearch />
       <AuditViewer />
     {/key}
   {/if}

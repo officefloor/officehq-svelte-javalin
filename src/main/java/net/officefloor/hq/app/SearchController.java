@@ -1,0 +1,70 @@
+package net.officefloor.hq.app;
+
+import io.javalin.http.Context;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * The tree search: every person, over the sheet and every other sheet of its tree, whose name or an
+ * alias contains the typed text (case ignored), with their due-total as the sheet shows it now.
+ */
+public final class SearchController {
+
+    private SearchController() {
+    }
+
+    /** One line of the search: the person's sheet, their name and their due-total (two decimals or n/a). */
+    record Line(String sheet, String name, String dueTotal) {
+    }
+
+    /** GET /api/sheets/{id}/search?q= — the sheet's people first in list order, then the other sheets' by id. */
+    public static void search(Context ctx) throws SQLException {
+        SheetController.user(ctx);
+        String sheet = SheetController.sheetId(ctx);
+        String q = ctx.queryParam("q");
+        String needle = q == null ? "" : q.toLowerCase(Locale.ROOT);
+        List<Line> lines = new ArrayList<>();
+        try (Connection c = Database.dataSource().getConnection()) {
+            List<String> sheets = new ArrayList<>();
+            sheets.add(sheet);
+            sheets.addAll(new java.util.TreeSet<>(PersonController.treeSheets(c, sheet)));
+            for (String at : sheets) {
+                Set<Long> matched = matching(c, at, needle);
+                Rollup.Snapshot figures = Rollup.snapshot(c, at);
+                for (Map.Entry<Long, Rollup.Figures> e : figures.people().entrySet()) {
+                    if (matched.contains(e.getKey())) {
+                        lines.add(new Line(at, e.getValue().name(), e.getValue().dueTotal()));
+                    }
+                }
+            }
+        }
+        ctx.json(lines);
+    }
+
+    /** The ids of the sheet's people whose name or an alias contains the text (lower-cased). */
+    private static Set<Long> matching(Connection c, String sheet, String needle) throws SQLException {
+        Set<Long> ids = new HashSet<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT id, name FROM person WHERE sheet_id = ? "
+                        + "UNION ALL SELECT person_id, alias FROM person_alias WHERE sheet_id = ?")) {
+            ps.setString(1, sheet);
+            ps.setString(2, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    if (rs.getString(2).toLowerCase(Locale.ROOT).contains(needle)) {
+                        ids.add(rs.getLong(1));
+                    }
+                }
+            }
+        }
+        return ids;
+    }
+}
