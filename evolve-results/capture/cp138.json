@@ -1,0 +1,64 @@
+{
+  "checkpoint": 138,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp138_inline-grade",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "Each person's row has a grade select and a save button that records the chosen grade from the\nsheet's today exactly as the person form would (PERSON_EDITED and the rollup lines).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nEach person's row has a grade select and a save button that records the chosen grade from the\nsheet's today exactly as the person form would (PERSON_EDITED and the rollup lines).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "369c5acaf0558607f2ccd247c0131f4ac234ed16",
+  "reset_sha": "",
+  "preagent_sha": "fe411b57a7bc8166231ed8b358f3924210573bbc",
+  "prev_sha": "fe411b57a7bc8166231ed8b358f3924210573bbc",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.4485578,
+    "input_tokens": 26,
+    "output_tokens": 4444,
+    "cache_read_tokens": 401069,
+    "cache_creation_tokens": 34920,
+    "num_turns": 13,
+    "duration_ms": 180558,
+    "duration_api_ms": 54166,
+    "model": "claude-opus-5-5",
+    "session_id": "07acbf83-7d15-423e-a60f-79abec54ea57",
+    "stop_reason": "success",
+    "result_text": "Each person's row now has a grade select and a \"Save grade\" button, and all 4 tests in the acceptance spec pass with `bin/e2e`.\n\nThe only change is in `src/main/frontend/src/components/People.svelte`; the server and stored data are untouched. The save button sends the same edit request the person form does. It passes along the row's own name, terms, contact and tags, the chosen grade and a blank from-date. So the server records the grade from the sheet's today and writes the PERSON_EDITED and rollup lines through its existing code.\n\nWhat happens in the cases the test checks:\n- **Two users editing:** the save includes the version of the person the row shows. If someone else has saved that person since, the server refuses it, and the row shows `person-error` along with the person as they are stored now.\n- **Refused saves:** a grade the server rejects, or a save by a viewer, shows `person-error` on the row and stores nothing. Grade D is never sent, because the select only offers A, B and C.\n- **Clearing the error:** the row's error goes away when the select is changed or the button is pressed again.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.4485578,
+        "num_turns": 13,
+        "duration_ms": 180558,
+        "duration_api_ms": 54166,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp138.agent.jsonl",
+  "agent_diff_file": "cp138.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
