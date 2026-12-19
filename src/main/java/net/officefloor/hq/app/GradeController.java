@@ -3,11 +3,13 @@ package net.officefloor.hq.app;
 import io.javalin.http.BadRequestResponse;
 import io.javalin.http.ConflictResponse;
 import io.javalin.http.Context;
+import io.javalin.http.ForbiddenResponse;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -70,6 +72,87 @@ public final class GradeController {
             }
             Audit.record("GRADE_RETIRED sheet=" + sheet + " by=" + user + " grade=" + grade);
             ctx.json(grades(c, sheet));
+        }
+    }
+
+    /** The request body of a merge: the grade merged and the grade it is merged into. */
+    public record MergeBody(String from, String into) {
+    }
+
+    /** How a merge went: how many people were given the other grade. */
+    public record Merged(int merged) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/grades/merge — a steward merges a grade into another: every person whose
+     * grade in force on the sheet's today is the merged grade is given the other from the sheet's today,
+     * in list order, exactly as the person form would (their version moves on; a PERSON_EDITED line
+     * followed by their rollup lines). Refused when the grades are the same, either is not a grade, the
+     * grade merged into is retired, or the user is not a steward. Holds the sheet's rollup lock while
+     * it runs.
+     */
+    public static void merge(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = SheetController.sheetId(ctx);
+        MergeBody body = ctx.bodyAsClass(MergeBody.class);
+        String from = body == null || body.from() == null ? "" : body.from().trim();
+        String into = body == null || body.into() == null ? "" : body.into().trim();
+        if (!GRADES.contains(from) || !GRADES.contains(into)) {
+            throw new BadRequestResponse("the grades must be A, B or C");
+        }
+        if (from.equals(into)) {
+            throw new BadRequestResponse("a grade cannot be merged into itself");
+        }
+        synchronized (Rollup.lock(sheet)) {
+            try (Connection c = Database.dataSource().getConnection()) {
+                LocalDate today = SheetController.today(c, sheet); // refuses a sheet that was never loaded
+                if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+                    throw new ForbiddenResponse("only a steward may merge grades");
+                }
+                requireActive(c, sheet, into);
+                List<Long> ordered = new ArrayList<>();
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT id FROM person WHERE sheet_id = ? ORDER BY list_order, id")) {
+                    ps.setString(1, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            ordered.add(rs.getLong(1));
+                        }
+                    }
+                }
+                List<String> lines = new ArrayList<>();
+                lines.add("GRADE_MERGED sheet=" + sheet + " by=" + user + " from=" + from + " into=" + into);
+                int merged = 0;
+                c.setAutoCommit(false);
+                try {
+                    for (long personId : ordered) {
+                        if (!from.equals(PersonController.person(c, sheet, personId).grade())) {
+                            continue;
+                        }
+                        Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+                        try (PreparedStatement ps = c.prepareStatement(
+                                "UPDATE person SET version = version + 1 WHERE id = ? AND sheet_id = ?")) {
+                            ps.setLong(1, personId);
+                            ps.setString(2, sheet);
+                            ps.executeUpdate();
+                        }
+                        PersonController.recordGrade(c, sheet, personId, into, today);
+                        PersonController.Person saved = PersonController.person(c, sheet, personId);
+                        lines.add("PERSON_EDITED sheet=" + sheet + " by=" + user + " name=" + saved.name()
+                                + " grade=" + saved.grade());
+                        lines.addAll(Rollup.lines(sheet, user, before, Rollup.snapshot(c, sheet)));
+                        merged++;
+                    }
+                    c.commit();
+                } catch (RuntimeException | SQLException e) {
+                    c.rollback();
+                    throw e;
+                } finally {
+                    c.setAutoCommit(true);
+                }
+                lines.forEach(Audit::record);
+                ctx.json(new Merged(merged));
+            }
         }
     }
 

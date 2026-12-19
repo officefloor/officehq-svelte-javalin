@@ -85,11 +85,12 @@
     return Math.min(sum, Math.max(0, cap.cents - (cutTotals.get(p.id) ?? 0)));
   }
 
-  /** How far a person's figures' sum plus their cut total is above the cap, in cents; 0 when it is
-   *  not (or n/a). */
+  /** How much the cap takes off a person's figures' sum, in cents: the sum less their due-total (held
+   *  to the cap less their cut total, not below 0); 0 when it is not above it (or n/a). */
   function personExcess(p: Person): number {
     const sum = personDueUncapped(p);
-    return sum === null || cap.cents === null ? 0 : Math.max(0, sum + (cutTotals.get(p.id) ?? 0) - cap.cents);
+    const due = personDue(p);
+    return sum === null || due === null ? 0 : Math.max(0, sum - due);
   }
 
   /** A person's overdue claims among those that count: how many, and their due-total in cents. */
