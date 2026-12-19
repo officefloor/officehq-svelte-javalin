@@ -349,3 +349,23 @@ export function bulkRetire(sheet: string, personIds: number[], from: string): Pr
 export function bulkHold(sheet: string, personIds: number[], from: string, to: string): Promise<{ held: number }> {
   return postJson<{ held: number }>(`/api/sheets/${encodeURIComponent(sheet)}/bulk-hold`, { personIds, from, to });
 }
+
+/** The person's timeline: one line per dated thing about them, by date, and on one date their
+ *  grade changes, then their claims, then holds, then retirements, then unretirements; things of
+ *  one kind on one date by their line's text. The first grade (no from-date) is not dated and has no line. */
+export function timeline(p: Person): string[] {
+  const kinds = ['grade', 'claim', 'hold', 'retired', 'unretired'] as const;
+  const items: { date: string; kind: number; text: string }[] = [];
+  const add = (date: string, kind: (typeof kinds)[number], text: string) =>
+    items.push({ date, kind: kinds.indexOf(kind), text: `${date} ${text}` });
+  for (const g of p.grades) if (g.from !== null) add(g.from, 'grade', `grade ${g.grade}`);
+  for (const c of p.claims) add(c.date, 'claim', `claim ${c.amount} ${c.status}`);
+  for (const h of p.holds) add(h.from, 'hold', h.to === null ? 'hold' : `hold to ${h.to}`);
+  for (const r of p.retirements) {
+    add(r.from, 'retired', 'retired');
+    add(r.to, 'unretired', 'unretired');
+  }
+  if (p.retiredFrom !== null) add(p.retiredFrom, 'retired', 'retired');
+  items.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.kind - b.kind || (a.text < b.text ? -1 : a.text > b.text ? 1 : 0)));
+  return items.map((it) => it.text);
+}

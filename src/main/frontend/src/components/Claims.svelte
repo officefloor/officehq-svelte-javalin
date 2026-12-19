@@ -767,8 +767,11 @@
     actionError = null;
     const input = { amount: amount.trim(), date: date.trim(), note: note.trim(), corrects: corrects.trim(), ref: ref.trim(), tags: tags.trim() };
     const editing = editingId === null ? undefined : claims.find((c) => c.id === editingId);
-    if (offLines(editing, input.amount)) {
-      error = LINES_AMOUNT;
+    if (editing !== undefined && offLines(editing, input.amount)) {
+      // A claim with lines can never take a typed amount: the refusal is the claim's, shown on its
+      // row, and its editor closes (nothing is saved), so the form is back to adding.
+      cancelEdit();
+      actionError = { id: editing.id, message: LINES_AMOUNT };
       return;
     }
     const lined = editing !== undefined && editing.lines.length > 0 && input.amount === '';
