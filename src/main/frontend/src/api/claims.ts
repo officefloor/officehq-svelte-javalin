@@ -255,9 +255,10 @@ export function overdue(c: Claim, today: string): boolean {
   return isOpen(c) && !deferred(c, today) && lateFrom(c) < today;
 }
 
-/** The sum of the amounts of the claims that count (OPEN, PENDING and SETTLED), in cents. */
+/** The sum of the amounts of the claims that count (OPEN, PENDING and SETTLED), leaving out
+ *  corrections (claims that correct another), in cents. */
 export function claimedCents(claims: Claim[]): number {
-  return claims.reduce((sum, c) => sum + (counts(c) ? cents(c.amount) : 0), 0);
+  return claims.reduce((sum, c) => sum + (counts(c) && !c.corrects ? cents(c.amount) : 0), 0);
 }
 
 

@@ -145,7 +145,9 @@ public final class Rollup {
                         if (!PersonController.countsLive(claim, holds.getOrDefault(id, List.of()), retired.contains(id))) {
                             continue;
                         }
-                        claimed += toCents(new BigDecimal(claim.amount()));
+                        if (claim.corrects() == null) {
+                            claimed += toCents(new BigDecimal(claim.amount()));
+                        }
                         BigDecimal figure = StatementController.due(claim, rates, personGrades, floor, late);
                         if (figure != null) {
                             kept = true;
