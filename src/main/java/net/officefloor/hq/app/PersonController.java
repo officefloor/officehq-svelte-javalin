@@ -860,6 +860,87 @@ public final class PersonController {
         }
     }
 
+    /** The request body of a bulk hold: the selected people's ids, the from-date (blank for the sheet's today) and optional to-date. */
+    public record BulkHoldBody(List<Long> personIds, String from, String to) {
+    }
+
+    /** How a bulk hold went: how many people were held. */
+    public record BulkHeld(int held) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/bulk-hold — adds a hold to each selected person, in list order, from the
+     * from-date (the sheet's today when blank) to an optional to-date, exactly as the row's hold does:
+     * each is its own change, with its PERSON_HELD line followed by its rollup lines. Refused (400),
+     * holding nobody, for a to-date before the from-date. Holds the sheet's rollup lock itself
+     * (registered untracked). Ids not on the sheet are skipped; a viewer's bulk hold holds nobody.
+     */
+    public static void bulkHold(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = SheetController.sheetId(ctx);
+        BulkHoldBody body = ctx.bodyAsClass(BulkHoldBody.class);
+        String rawFrom = body == null || body.from() == null ? "" : body.from().trim();
+        String rawTo = body == null || body.to() == null ? "" : body.to().trim();
+        List<Long> selected = body == null || body.personIds() == null ? List.of() : body.personIds();
+        synchronized (Rollup.lock(sheet)) {
+            int held = 0;
+            try (Connection c = Database.dataSource().getConnection()) {
+                LocalDate from;
+                LocalDate to;
+                try {
+                    from = rawFrom.isEmpty() ? SheetController.today(c, sheet) : LocalDate.parse(rawFrom);
+                    to = rawTo.isEmpty() ? null : LocalDate.parse(rawTo);
+                } catch (DateTimeParseException e) {
+                    throw new BadRequestResponse("the dates must be dates (YYYY-MM-DD)");
+                }
+                if (to != null && to.isBefore(from)) {
+                    throw new BadRequestResponse("the to-date must not be before the from-date");
+                }
+                boolean viewer = SettingsController.isViewer(c, sheet, user);
+                List<Long> ordered = new ArrayList<>();
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT id FROM person WHERE sheet_id = ? ORDER BY list_order, id")) {
+                    ps.setString(1, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            if (!viewer && selected.contains(rs.getLong(1))) {
+                                ordered.add(rs.getLong(1));
+                            }
+                        }
+                    }
+                }
+                for (long personId : ordered) {
+                    c.setAutoCommit(false);
+                    try {
+                        Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+                        Person current = person(c, sheet, personId);
+                        try (PreparedStatement ps = c.prepareStatement(
+                                "INSERT INTO person_hold (sheet_id, person_id, from_date, to_date) VALUES (?, ?, ?, ?)")) {
+                            ps.setString(1, sheet);
+                            ps.setLong(2, personId);
+                            ps.setDate(3, Date.valueOf(from));
+                            ps.setDate(4, to == null ? null : Date.valueOf(to));
+                            ps.executeUpdate();
+                        }
+                        List<String> lines = new ArrayList<>();
+                        lines.add("PERSON_HELD sheet=" + sheet + " by=" + user + " name=" + current.name()
+                                + " from=" + from);
+                        lines.addAll(Rollup.lines(sheet, user, before, Rollup.snapshot(c, sheet)));
+                        c.commit();
+                        lines.forEach(Audit::record);
+                        held++;
+                    } catch (RuntimeException | SQLException e) {
+                        c.rollback();
+                        throw e;
+                    } finally {
+                        c.setAutoCommit(true);
+                    }
+                }
+            }
+            ctx.json(new BulkHeld(held));
+        }
+    }
+
     /** The request body of a flag: the reason, and the date it is in force until (blank: the sheet's today). */
     public record FlagBody(String reason, String until) {
     }

@@ -336,3 +336,8 @@ export function shareOf(cents: number, share: number): number {
 export function bulkRetire(sheet: string, personIds: number[], from: string): Promise<{ retired: number }> {
   return postJson<{ retired: number }>(`/api/sheets/${encodeURIComponent(sheet)}/bulk-retire`, { personIds, from });
 }
+
+/** Hold the selected people together, in list order, as the row's hold does: how many were held. */
+export function bulkHold(sheet: string, personIds: number[], from: string, to: string): Promise<{ held: number }> {
+  return postJson<{ held: number }>(`/api/sheets/${encodeURIComponent(sheet)}/bulk-hold`, { personIds, from, to });
+}

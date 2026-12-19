@@ -49,8 +49,8 @@ public class Application {
             // A viewer may change nothing: every change on a sheet is refused (403) before it runs,
             // writing nothing. Loading a sheet is not a change; a bulk action goes through, refusing
             // each selected claim by its own rules (a viewer's role is allowed no action); a viewer's
-            // bulk grade goes through and grades nobody, their bulk retire retires nobody, and their
-            // plan generate and period generate go through and make nothing.
+            // bulk grade goes through and grades nobody, their bulk retire retires nobody, their bulk hold
+            // holds nobody, and their plan generate and period generate go through and make nothing.
             config.routes.before("/api/sheets/{id}/*", Application::refuseViewer);
             // An archived sheet stays visible and refuses every change (409) before it runs, writing
             // nothing. A bulk action goes through, refusing each selected claim.
@@ -130,6 +130,7 @@ public class Application {
             // Bulk grade holds the rollup lock itself: each person it grades is a change of its own.
             config.routes.post("/api/sheets/{id}/bulk-grade", PersonController::bulkGrade);
             config.routes.post("/api/sheets/{id}/bulk-retire", PersonController::bulkRetire);
+            config.routes.post("/api/sheets/{id}/bulk-hold", PersonController::bulkHold);
             config.routes.post("/api/sheets/{id}/import-people", PersonController::importPeople);
             config.routes.get("/api/sheets/{id}/grades", GradeController::list);
             config.routes.post("/api/sheets/{id}/grades", GradeController::add);
@@ -204,7 +205,7 @@ public class Application {
         String path = ctx.path();
         if (path.endsWith("/load") || path.endsWith("/bulk-open") || path.endsWith("/bulk-settle")
                 || path.endsWith("/bulk-reassign") || path.endsWith("/bulk-redate") || path.endsWith("/bulk-void") || path.endsWith("/bulk-grade")
-                || path.endsWith("/bulk-retire") || path.endsWith("/plans/generate") || path.endsWith("/periods/generate")) {
+                || path.endsWith("/bulk-retire") || path.endsWith("/bulk-hold") || path.endsWith("/plans/generate") || path.endsWith("/periods/generate")) {
             return;
         }
         String user = ctx.header(SheetController.USER_HEADER);

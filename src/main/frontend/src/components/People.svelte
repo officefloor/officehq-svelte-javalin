@@ -6,7 +6,7 @@
   import { downloadCsv } from '../lib/csv';
   import { session, viewDay } from '../state/session.svelte';
   import { HttpError } from '../api/http';
-  import { addAlias, bulkGrade, bulkRetire, gradeOn, nameWithGrade, isActive, addPatron, addPerson, importPeople, cancelStatement, flagPerson, setPersonApprover, flagShown, holdCovers, holdPerson, liveClaims, claimedClaims, listPeople, mergePerson, movePerson, personTags, transferPerson, undoTransfer, patronShares, shareOf, quickAdd, retirePerson, unretirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
+  import { addAlias, bulkGrade, bulkHold, bulkRetire, gradeOn, nameWithGrade, isActive, addPatron, addPerson, importPeople, cancelStatement, flagPerson, setPersonApprover, flagShown, holdCovers, holdPerson, liveClaims, claimedClaims, listPeople, mergePerson, movePerson, personTags, transferPerson, undoTransfer, patronShares, shareOf, quickAdd, retirePerson, unretirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
   import { AMOUNT, reviewLate, pendingLate, bulkOpen, bulkReassign, bulkRedate, bulkSettle, bulkVoid, cents, listTags, pasteClaims, claimedCents, money, statusCounts, reviewsAssignedTo, tagList, type BulkOpened, type BulkReassigned, type BulkRedated, type BulkSettled, type BulkVoided, type Claim } from '../api/claims';
   import { selection } from '../state/selection.svelte';
   import { voidReasons } from '../state/voidReasons.svelte';
@@ -966,6 +966,7 @@
     selectedPeople = on ? [...without, id] : without;
     bulkGradeError = '';
     bulkRetireError = '';
+    bulkHoldError = '';
     if (rowError?.id === id) rowError = null;
   }
 
@@ -1016,6 +1017,41 @@
       bulkRetired = result.retired;
     } catch {
       bulkRetireError = 'Could not retire the selected people.';
+    } finally {
+      bulkRunning = false;
+    }
+  }
+
+  /** The dates of a bulk hold: the from-date (blank for the sheet's today) and an optional to-date. */
+  let bulkHoldFrom = $state('');
+  let bulkHoldTo = $state('');
+  /** How many people the last bulk hold held; cleared while the next one runs. */
+  let bulkHeld = $state<number | null>(null);
+  let bulkHoldError = $state('');
+
+  async function holdSelected(): Promise<void> {
+    if (bulkRunning) return;
+    bulkHeld = null;
+    bulkHoldError = '';
+    rowError = null;
+    const from = bulkHoldFrom.trim();
+    const to = bulkHoldTo.trim();
+    if ((from && !DATE.test(from)) || (to && !DATE.test(to))) {
+      bulkHoldError = 'The hold dates must be dates (YYYY-MM-DD).';
+      return;
+    }
+    if (from && to && to < from) {
+      bulkHoldError = 'The to-date must not be before the from-date.';
+      return;
+    }
+    bulkRunning = true;
+    try {
+      const result = await bulkHold(sheet, selectedPeople, from, to);
+      selectedPeople = [];
+      await load();
+      bulkHeld = result.held;
+    } catch {
+      bulkHoldError = 'Could not hold the selected people.';
     } finally {
       bulkRunning = false;
     }
@@ -1303,6 +1339,21 @@
       </button>
       {#if bulkRetired !== null}<p>Retired <span data-testid="bulk-retired">{bulkRetired}</span></p>{/if}
       {#if bulkRetireError}<p data-testid="person-error" role="alert">{bulkRetireError}</p>{/if}
+    </div>
+    <div data-testid="bulk-hold-form" oninput={() => (bulkHoldError = '')}>
+      <label>
+        Hold selected people from
+        <input type="date" data-testid="bulk-hold-from" bind:value={bulkHoldFrom} />
+      </label>
+      <label>
+        to
+        <input type="date" data-testid="bulk-hold-to" bind:value={bulkHoldTo} />
+      </label>
+      <button type="button" data-testid="bulk-hold" disabled={bulkRunning} onclick={holdSelected}>
+        Hold selected ({selectedPeople.length})
+      </button>
+      {#if bulkHeld !== null}<p>Held <span data-testid="bulk-held">{bulkHeld}</span></p>{/if}
+      {#if bulkHoldError}<p data-testid="person-error" role="alert">{bulkHoldError}</p>{/if}
     </div>
   </div>
 
