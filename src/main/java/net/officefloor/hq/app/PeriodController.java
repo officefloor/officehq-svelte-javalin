@@ -42,7 +42,8 @@ public final class PeriodController {
      * when it was soft-closed, as a closed one does.
      */
     public record Period(long id, String name, String from, String to, boolean closed, String closedTotal,
-            Map<Long, String> closedPeople, boolean softClosed, Integer cap, Map<Long, String> closedCarried) {
+            Map<Long, String> closedPeople, boolean softClosed, Integer cap, Map<Long, String> closedCarried,
+            Map<Long, String> openings) {
     }
 
     /** The request body of an add. */
@@ -129,6 +130,155 @@ public final class PeriodController {
 
     /** The request body of a generate. */
     public record GenerateBody(String from, String to) {
+    }
+
+    /** The request body of an opening-balance paste: lines of name,period,amount. */
+    public record OpeningsBody(String text) {
+    }
+
+    /** The answer to an opening-balance paste: how many lines went through, and every period as it now is. */
+    public record OpeningsImported(int set, List<Period> periods) {
+    }
+
+    private static final java.util.regex.Pattern OPENING_AMOUNT = java.util.regex.Pattern.compile("[0-9]+\\.[0-9]{2}");
+
+    /** An opening line that passed the checks. */
+    private record Opening(long personId, String person, long periodId, String period, BigDecimal amount) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/openings — paste opening balances, one per line as name,period,amount: a
+     * person on the sheet by name or alias (ignoring case), a period on the sheet by name (ignoring
+     * case), and an amount of two decimals, 0.00 or more. Blank lines are skipped. Every line is checked
+     * before any is stored; any failure refuses (400) the whole paste and writes nothing. Each line adds
+     * its amount to the person's opening balance for the period (part of their carried figure for it),
+     * audited as OPENING_SET. Answers how many lines went through and every period as it now is.
+     */
+    public static void importOpenings(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = SheetController.sheetId(ctx);
+        OpeningsBody body = ctx.bodyAsClass(OpeningsBody.class);
+        String text = body == null || body.text() == null ? "" : body.text();
+        synchronized (Rollup.lock(sheet)) {
+            try (Connection c = Database.dataSource().getConnection()) {
+                SheetController.today(c, sheet); // refuses a sheet that was never loaded
+                c.setAutoCommit(false);
+                List<String> lines = new ArrayList<>();
+                List<Opening> checked = new ArrayList<>();
+                try {
+                    try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
+                        ps.setString(1, sheet);
+                        ps.executeQuery().close();
+                    }
+                    for (String line : text.split("\\r?\\n")) {
+                        if (line.isBlank()) {
+                            continue;
+                        }
+                        String[] f = line.split(",", -1);
+                        if (f.length != 3) {
+                            throw new BadRequestResponse("each line must be name,period,amount");
+                        }
+                        Object[] person = personNamed(c, sheet, f[0].trim());
+                        if (person == null) {
+                            throw new BadRequestResponse("no one on the sheet is named " + f[0].trim());
+                        }
+                        Object[] period = periodNamed(c, sheet, f[1].trim());
+                        if (period == null) {
+                            throw new BadRequestResponse("no period on the sheet is named " + f[1].trim());
+                        }
+                        String raw = f[2].trim();
+                        if (!OPENING_AMOUNT.matcher(raw).matches()) {
+                            throw new BadRequestResponse("the amount must be 0.00 or more, with two decimals");
+                        }
+                        checked.add(new Opening((Long) person[0], (String) person[1], (Long) period[0],
+                                (String) period[1], new BigDecimal(raw).setScale(2)));
+                    }
+                    if (checked.isEmpty()) {
+                        throw new BadRequestResponse("paste at least one line");
+                    }
+                    try (PreparedStatement ps = c.prepareStatement(
+                            "MERGE INTO period_opening t USING (VALUES (CAST(? AS BIGINT), CAST(? AS BIGINT), CAST(? AS DECIMAL(19, 2)))) s (period_id, person_id, amount)"
+                                    + " ON t.period_id = s.period_id AND t.person_id = s.person_id"
+                                    + " WHEN MATCHED THEN UPDATE SET t.amount = t.amount + s.amount"
+                                    + " WHEN NOT MATCHED THEN INSERT (period_id, person_id, amount) VALUES (s.period_id, s.person_id, s.amount)")) {
+                        for (Opening o : checked) {
+                            ps.setLong(1, o.periodId());
+                            ps.setLong(2, o.personId());
+                            ps.setBigDecimal(3, o.amount());
+                            ps.executeUpdate();
+                            lines.add("OPENING_SET sheet=" + sheet + " by=" + user + " name=" + o.person()
+                                    + " period=" + o.period() + " amount=" + o.amount().toPlainString());
+                        }
+                    }
+                    c.commit();
+                } catch (RuntimeException | SQLException e) {
+                    c.rollback();
+                    throw e;
+                } finally {
+                    c.setAutoCommit(true);
+                }
+                lines.forEach(Audit::record);
+                ctx.json(new OpeningsImported(checked.size(), periods(c, sheet)));
+            }
+        }
+    }
+
+    /** The id and name of the person on the sheet with that name or alias (ignoring case), or null. */
+    private static Object[] personNamed(Connection c, String sheet, String name) throws SQLException {
+        if (name.isEmpty()) {
+            return null;
+        }
+        Long id = null;
+        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM person WHERE sheet_id = ? AND name_key = LOWER(?)")) {
+            ps.setString(1, sheet);
+            ps.setString(2, name);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    id = rs.getLong(1);
+                }
+            }
+        }
+        if (id == null) {
+            id = PersonController.personAliased(c, sheet, name);
+        }
+        if (id == null) {
+            return null;
+        }
+        try (PreparedStatement ps = c.prepareStatement("SELECT name FROM person WHERE sheet_id = ? AND id = ?")) {
+            ps.setString(1, sheet);
+            ps.setLong(2, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? new Object[] {id, rs.getString(1)} : null;
+            }
+        }
+    }
+
+    /** The id and name of the period on the sheet with that name (ignoring case), or null. */
+    private static Object[] periodNamed(Connection c, String sheet, String name) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT id, name FROM period WHERE sheet_id = ? AND name_key = LOWER(?)")) {
+            ps.setString(1, sheet);
+            ps.setString(2, name);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? new Object[] {rs.getLong(1), rs.getString(2)} : null;
+            }
+        }
+    }
+
+    /** Each person's opening balance for each period of the sheet: by period id, then person id. */
+    private static Map<Long, Map<Long, BigDecimal>> openings(Connection c, String sheet) throws SQLException {
+        Map<Long, Map<Long, BigDecimal>> out = new HashMap<>();
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT o.period_id, o.person_id, o.amount FROM period_opening o JOIN period p ON p.id = o.period_id"
+                        + " WHERE p.sheet_id = ? ORDER BY o.person_id")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.computeIfAbsent(rs.getLong(1), k -> new java.util.LinkedHashMap<>())
+                            .put(rs.getLong(2), rs.getBigDecimal(3).setScale(2));
+                }
+            }
+        }
+        return out;
     }
 
     /** The answer to a generate: how many periods were made, and every period as it now is. */
@@ -314,6 +464,10 @@ public final class PeriodController {
         }
         Map<Long, BigDecimal> perPerson = dueTotals(c, sheet, from, to);
         Map<Long, BigDecimal> carried = carriedTotals(c, sheet, from, to);
+        Map<Long, BigDecimal> opening = openings(c, sheet).getOrDefault(periodId, Map.of());
+        for (Map.Entry<Long, BigDecimal> e : opening.entrySet()) {
+            carried.merge(e.getKey(), e.getValue(), BigDecimal::add);
+        }
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         for (BigDecimal t : perPerson.values()) {
             total = total.add(t);
@@ -653,6 +807,7 @@ public final class PeriodController {
         List<Period> out = new ArrayList<>();
         Map<Long, Map<Long, String>> fixed = new HashMap<>();
         Map<Long, Map<Long, String>> fixedCarried = new HashMap<>();
+        Map<Long, Map<Long, BigDecimal>> opening = openings(c, sheet);
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT t.period_id, t.person_id, t.total, t.carried FROM period_person_total t"
                         + " JOIN period p ON p.id = t.period_id WHERE p.sheet_id = ? ORDER BY t.person_id")) {
@@ -678,10 +833,17 @@ public final class PeriodController {
                             rs.getBoolean(5), total == null ? null : total.setScale(2).toPlainString(),
                             rs.getBoolean(5) || rs.getBoolean(7) ? fixed.getOrDefault(rs.getLong(1), Map.of()) : null,
                             rs.getBoolean(7), rs.getObject(8, Integer.class),
-                            rs.getBoolean(5) || rs.getBoolean(7) ? fixedCarried.getOrDefault(rs.getLong(1), Map.of()) : null));
+                            rs.getBoolean(5) || rs.getBoolean(7) ? fixedCarried.getOrDefault(rs.getLong(1), Map.of()) : null,
+                            openingStrings(opening.getOrDefault(rs.getLong(1), Map.of()))));
                 }
             }
         }
+        return out;
+    }
+
+    private static Map<Long, String> openingStrings(Map<Long, BigDecimal> amounts) {
+        Map<Long, String> out = new java.util.LinkedHashMap<>();
+        amounts.forEach((k, v) -> out.put(k, v.setScale(2).toPlainString()));
         return out;
     }
 

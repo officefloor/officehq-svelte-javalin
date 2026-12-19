@@ -9,7 +9,7 @@
   import type { Rates } from '../api/rates';
   import { DATE } from '../api/rates';
   import { fiscal, fiscalYear } from '../state/fiscal.svelte';
-  import { addPeriod, generatePeriods, generateFiscalYear, closePeriod, softClosePeriod, reopenPeriod, periodDueCents, type Period } from '../api/periods';
+  import { addPeriod, generatePeriods, generateFiscalYear, importOpenings, closePeriod, softClosePeriod, reopenPeriod, periodDueCents, type Period } from '../api/periods';
 
   // What a claim's late charge is worked out from.
   let lateTerms = $derived({ today: session.today, pct: late.pct, policyDate: late.policyDate, rounding: late.rounding });
@@ -116,6 +116,30 @@
   }
 
   let genYear = $state('');
+
+  let openingText = $state('');
+  let openingSet = $state<number | null>(null);
+  let openingError = $state('');
+  let openingBusy = $state(false);
+
+  async function submitOpenings(e: SubmitEvent): Promise<void> {
+    e.preventDefault();
+    if (openingBusy) return;
+    openingError = '';
+    openingSet = null;
+    openingBusy = true;
+    try {
+      const result = await importOpenings(session.sheet, openingText);
+      onchange(result.periods);
+      openingSet = result.set;
+    } catch (err) {
+      openingError = err instanceof HttpError && err.status === 400
+        ? 'Each line must be name,period,amount: a person on the sheet, a period on the sheet, and an amount of 0.00 or more with two decimals. Nothing was set.'
+        : 'Could not set the opening balances.';
+    } finally {
+      openingBusy = false;
+    }
+  }
 
   async function generateFy(): Promise<void> {
     if (generating) return;
@@ -236,5 +260,15 @@
     <button type="button" data-testid="period-generate-fy" disabled={generating} onclick={generateFy}>Generate fiscal year</button>
     {#if generated !== null}<span>made <span data-testid="period-generated">{generated}</span></span>{/if}
     {#if genError}<p data-testid="period-generate-error" role="alert">{genError}</p>{/if}
+  </form>
+
+  <form data-testid="opening-import-form" onsubmit={submitOpenings} oninput={() => (openingError = '')}>
+    <label>
+      Opening balances (one per line: name,period,amount)
+      <textarea data-testid="opening-import" rows="4" bind:value={openingText}></textarea>
+    </label>
+    <button type="submit" data-testid="opening-import-submit" disabled={openingBusy}>Set opening balances</button>
+    {#if openingSet !== null}<p>Set <span data-testid="opening-import-done">{openingSet}</span> lines</p>{/if}
+    {#if openingError}<p data-testid="opening-error" role="alert">{openingError}</p>{/if}
   </form>
 </section>

@@ -1844,6 +1844,7 @@ public final class PersonController {
                 "DELETE FROM pool_member WHERE sheet_id = ? AND person_id = ?",
                 "DELETE FROM person_patron WHERE sheet_id = ? AND ? IN (person_id, patron_id)",
                 "DELETE FROM period_person_total WHERE period_id IN (SELECT id FROM period WHERE sheet_id = ?) AND person_id = ?",
+                "DELETE FROM period_opening WHERE period_id IN (SELECT id FROM period WHERE sheet_id = ?) AND person_id = ?",
                 "DELETE FROM person WHERE sheet_id = ? AND id = ?")) {
             try (PreparedStatement ps = c.prepareStatement(sql)) {
                 ps.setString(1, sheet);
@@ -2041,6 +2042,21 @@ public final class PersonController {
             ps.executeUpdate();
         }
         try (PreparedStatement ps = c.prepareStatement("DELETE FROM period_person_total WHERE person_id = ?")) {
+            ps.setLong(1, fromId);
+            ps.executeUpdate();
+        }
+        // Opening balances for the merged person are added to the other's.
+        try (PreparedStatement ps = c.prepareStatement(
+                "MERGE INTO period_opening t USING (SELECT period_id, amount FROM period_opening "
+                        + "WHERE person_id = ?) s ON t.period_id = s.period_id AND t.person_id = ? "
+                        + "WHEN MATCHED THEN UPDATE SET t.amount = t.amount + s.amount "
+                        + "WHEN NOT MATCHED THEN INSERT (period_id, person_id, amount) VALUES (s.period_id, ?, s.amount)")) {
+            ps.setLong(1, fromId);
+            ps.setLong(2, intoId);
+            ps.setLong(3, intoId);
+            ps.executeUpdate();
+        }
+        try (PreparedStatement ps = c.prepareStatement("DELETE FROM period_opening WHERE person_id = ?")) {
             ps.setLong(1, fromId);
             ps.executeUpdate();
         }

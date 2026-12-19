@@ -146,6 +146,7 @@ public class Application {
             config.routes.get("/api/sheets/{id}/periods", PeriodController::list);
             config.routes.post("/api/sheets/{id}/periods", Rollup.tracked(PeriodController::add));
             config.routes.post("/api/sheets/{id}/periods/generate", Rollup.tracked(PeriodController::generate));
+            config.routes.post("/api/sheets/{id}/openings", PeriodController::importOpenings);
             config.routes.post("/api/sheets/{id}/periods/generate-fy", Rollup.tracked(PeriodController::generateFy));
             config.routes.post("/api/sheets/{id}/periods/{periodId}/close", Rollup.tracked(PeriodController::close));
             config.routes.post("/api/sheets/{id}/periods/{periodId}/soft-close", Rollup.tracked(PeriodController::softClose));

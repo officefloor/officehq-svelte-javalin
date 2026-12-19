@@ -26,6 +26,9 @@ export interface Period {
   closedCarried: Record<string, string> | null;
   /** The most OPEN or PENDING claims a person may have due by a day in the period; null for no cap. */
   cap: number | null;
+  /** Each person's opening balance for the period, by person id, two decimals; a person absent has
+   *  none. It adds to their carried figure while the period is open (and is fixed into it on close). */
+  openings: Record<string, string>;
 }
 
 /** A period as typed: a blank from-date takes the sheet's today. */
@@ -65,6 +68,12 @@ export function generatePeriods(sheet: string, input: { from: string; to: string
  *  it now is. Refused (400) when the year is not yyyy. */
 export function generateFiscalYear(sheet: string, year: string): Promise<{ made: number; periods: Period[] }> {
   return postJson<{ made: number; periods: Period[] }>(`${base(sheet)}/generate-fy`, { year });
+}
+
+/** Paste opening balances as lines of name,period,amount; answers how many lines went through and
+ *  every period as it now is. Refused (400) as a whole when any line fails. */
+export function importOpenings(sheet: string, text: string): Promise<{ set: number; periods: Period[] }> {
+  return postJson<{ set: number; periods: Period[] }>(`/api/sheets/${encodeURIComponent(sheet)}/openings`, { text });
 }
 
 /** Close a period, fixing its due-total; answers every period as it now is. Refused (409) when it
@@ -130,14 +139,15 @@ export function personPeriodDueCents(period: Period, person: Person, rates: Rate
  *  fixed for them when it was closed (0 for someone added since); else the due figures now (live ones at least the floor)
  *  of their counting claims that belong to a period ending before this one starts and were still OPEN
  *  or PENDING at the end of this period's last day, by the status log, under the same live rules as the
- *  period figures (a claim with no figure adds nothing). */
+ *  period figures (a claim with no figure adds nothing), plus their opening balance for the period. */
 export function personPeriodCarriedCents(period: Period, periods: Period[], person: Person, rates: Rates, floor: DatedValue[], late: Late): number {
   if (period.closedCarried != null) {
     const fixed = period.closedCarried[String(person.id)];
     return fixed === undefined ? 0 : cents(fixed);
   }
   const earlier = periods.filter((q) => q.to < period.from);
-  let sum = 0;
+  const opening = period.openings?.[String(person.id)];
+  let sum = opening === undefined ? 0 : cents(opening);
   for (const c of person.claims) {
     if (!earlier.some((q) => q.from <= c.dueBy && c.dueBy <= q.to)) continue;
     const status = statusAt(c, period.to);
