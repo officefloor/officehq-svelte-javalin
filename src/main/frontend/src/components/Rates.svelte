@@ -37,6 +37,12 @@
     preview = ratePreviewCents(people, rates, previewGrade, wanted, floor.dated, late);
   }
 
+  // The calendar: each month of the sheet's today's year, by its first day.
+  const months = $derived.by(() => {
+    const year = session.today.slice(0, 4);
+    return Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
+  });
+
   let grade = $state<Grade>('A');
   let pct = $state('');
   let from = $state('');
@@ -128,6 +134,26 @@
       </li>
     {/each}
   </ul>
+
+  <table data-testid="rate-calendar">
+    <caption>Rate on the first of each month</caption>
+    <thead>
+      <tr>
+        <th scope="col">Grade</th>
+        {#each months as m (m)}<th scope="col">{m}</th>{/each}
+      </tr>
+    </thead>
+    <tbody>
+      {#each GRADES as g (g)}
+        <tr>
+          <th scope="row">{g}</th>
+          {#each months as m (m)}
+            <td data-testid="rate-month-{g}-{m}">{fig(rateOn(rates, g, `${m}-01`) ?? 'n/a')}</td>
+          {/each}
+        </tr>
+      {/each}
+    </tbody>
+  </table>
 
   <form data-testid="rate-form" onsubmit={submit} oninput={() => (error = '')}>
     <label>

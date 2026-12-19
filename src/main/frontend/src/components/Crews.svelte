@@ -37,8 +37,9 @@
     return fallback;
   }
 
-  function nameOf(id: number, fallback: string): string {
-    return people.find((p) => p.id === id)?.name ?? fallback;
+  function nameOf(id: number | null, fallback: string | null): string {
+    if (id === null) return '';
+    return people.find((p) => p.id === id)?.name ?? fallback ?? '';
   }
 
   function due(id: number): number | null {

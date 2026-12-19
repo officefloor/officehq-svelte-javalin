@@ -36,8 +36,9 @@ public final class CrewController {
     public record Member(long personId, String name) {
     }
 
-    /** A crew, with its lead and its members in the order they were added. */
-    public record Crew(long id, String name, long leadId, String lead, List<Member> members) {
+    /** A crew, with its lead (both null once the lead has left the sheet) and its members in the
+     *  order they were added. */
+    public record Crew(long id, String name, Long leadId, String lead, List<Member> members) {
     }
 
     /** GET /api/sheets/{id}/crews — the sheet's crews, in the order they were added. */
@@ -131,7 +132,7 @@ public final class CrewController {
                 Crew crew = crews(c, sheet).stream().filter(x -> x.id() == crewId).findFirst()
                         .orElseThrow(() -> new NotFoundResponse("no such crew"));
                 String person = personName(c, sheet, personId);
-                if (crew.leadId() == personId) {
+                if (crew.leadId() != null && crew.leadId() == personId) {
                     throw new ConflictResponse(person + " leads " + crew.name());
                 }
                 if (crew.members().stream().anyMatch(m -> m.personId() == personId)) {
@@ -186,13 +187,13 @@ public final class CrewController {
         }
         List<Crew> out = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT c.id, c.name, c.lead_id, p.name FROM crew c JOIN person p ON p.id = c.lead_id "
+                "SELECT c.id, c.name, c.lead_id, p.name FROM crew c LEFT JOIN person p ON p.id = c.lead_id "
                         + "WHERE c.sheet_id = ? ORDER BY c.id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     long id = rs.getLong(1);
-                    out.add(new Crew(id, rs.getString(2), rs.getLong(3), rs.getString(4),
+                    out.add(new Crew(id, rs.getString(2), rs.getObject(3, Long.class), rs.getString(4),
                             List.copyOf(members.getOrDefault(id, List.of()))));
                 }
             }
@@ -241,15 +242,13 @@ public final class CrewController {
 
     /** A person leaving the sheet: their memberships are dropped, and the crews they lead with them. */
     static void removePerson(Connection c, String sheet, long personId) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement(
-                "DELETE FROM crew_member WHERE sheet_id = ? AND (person_id = ? OR crew_id IN "
-                        + "(SELECT id FROM crew WHERE lead_id = ?))")) {
+        try (PreparedStatement ps = c.prepareStatement("DELETE FROM crew_member WHERE sheet_id = ? AND person_id = ?")) {
             ps.setString(1, sheet);
             ps.setLong(2, personId);
-            ps.setLong(3, personId);
             ps.executeUpdate();
         }
-        try (PreparedStatement ps = c.prepareStatement("DELETE FROM crew WHERE sheet_id = ? AND lead_id = ?")) {
+        // The crews they led stay, with no lead.
+        try (PreparedStatement ps = c.prepareStatement("UPDATE crew SET lead_id = NULL WHERE sheet_id = ? AND lead_id = ?")) {
             ps.setString(1, sheet);
             ps.setLong(2, personId);
             ps.executeUpdate();

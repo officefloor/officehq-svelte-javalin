@@ -409,15 +409,22 @@ public final class PoolController {
         }
         for (CrewController.Crew crew : crews) {
             long id = -crew.id();
-            int n = crew.members().size() + 1;
-            BigDecimal each = HUNDRED.divide(BigDecimal.valueOf(n), 2, RoundingMode.HALF_EVEN);
-            BigDecimal lead = HUNDRED.subtract(each.multiply(BigDecimal.valueOf(n - 1)));
+            // With no lead (it has left the sheet) the members share it, the remainder on the first.
+            boolean led = crew.leadId() != null;
+            int n = crew.members().size() + (led ? 1 : 0);
             List<Member> list = new ArrayList<>();
-            list.add(new Member(crew.leadId(), null, crew.lead(), lead.toPlainString(),
-                    retired.getOrDefault(crew.leadId(), false), null, false, null, null, true));
-            for (CrewController.Member m : crew.members()) {
-                list.add(new Member(m.personId(), null, m.name(), each.toPlainString(),
-                        retired.getOrDefault(m.personId(), false), null, false, null, null, true));
+            if (n > 0) {
+                BigDecimal each = HUNDRED.divide(BigDecimal.valueOf(n), 2, RoundingMode.HALF_EVEN);
+                BigDecimal first = HUNDRED.subtract(each.multiply(BigDecimal.valueOf(n - 1)));
+                if (led) {
+                    list.add(new Member(crew.leadId(), null, crew.lead(), first.toPlainString(),
+                            retired.getOrDefault(crew.leadId(), false), null, false, null, null, true));
+                }
+                for (CrewController.Member m : crew.members()) {
+                    String share = list.isEmpty() ? first.toPlainString() : each.toPlainString();
+                    list.add(new Member(m.personId(), null, m.name(), share,
+                            retired.getOrDefault(m.personId(), false), null, false, null, null, true));
+                }
             }
             names.put(id, crew.name());
             members.put(id, list);

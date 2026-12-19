@@ -13,9 +13,9 @@ export interface CrewMember {
 export interface Crew {
   id: number;
   name: string;
-  /** The lead: a person of the sheet, never also a member. */
-  leadId: number;
-  lead: string;
+  /** The lead: a person of the sheet, never also a member; null once the lead has left the sheet. */
+  leadId: number | null;
+  lead: string | null;
   /** In the order they were added. */
   members: CrewMember[];
 }
@@ -37,5 +37,5 @@ export function addCrewMember(sheet: string, crewId: number, personId: number): 
 
 /** A crew's due-total in cents: the lead's and the members' due-totals added up, n/a skipped. */
 export function crewDueCents(crew: Crew, due: (personId: number) => number | null): number {
-  return [crew.leadId, ...crew.members.map((m) => m.personId)].reduce((sum, id) => sum + (due(id) ?? 0), 0);
+  return [...(crew.leadId === null ? [] : [crew.leadId]), ...crew.members.map((m) => m.personId)].reduce((sum, id) => sum + (due(id) ?? 0), 0);
 }

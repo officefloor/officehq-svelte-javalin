@@ -232,7 +232,12 @@ public final class SheetCloneController {
                 while (rs.next()) {
                     ins.setString(1, to);
                     ins.setString(2, rs.getString(2));
-                    ins.setLong(3, people.get(rs.getLong(3)));
+                    Long lead = rs.getObject(3, Long.class);
+                    if (lead == null) {
+                        ins.setNull(3, java.sql.Types.BIGINT);
+                    } else {
+                        ins.setLong(3, people.get(lead));
+                    }
                     ins.executeUpdate();
                     try (ResultSet keys = ins.getGeneratedKeys()) {
                         keys.next();
