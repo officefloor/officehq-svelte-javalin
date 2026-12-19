@@ -1,0 +1,193 @@
+diff --git a/src/main/frontend/src/api/settings.ts b/src/main/frontend/src/api/settings.ts
+index dd26733f..ea7f3ed0 100644
+--- a/src/main/frontend/src/api/settings.ts
++++ b/src/main/frontend/src/api/settings.ts
+@@ -151,6 +151,21 @@ export function getSettings(sheet: string): Promise<Settings> {
+   return getJson<Settings>(`${base(sheet)}/settings`);
+ }
+ 
++/** A policy version as shown: its number, its from-date (null: it counts always), the setting saved
++ *  with it and its value, and the number of the sheet's claims whose policy version it is. */
++export interface PolicyVersion {
++  version: number;
++  from: string | null;
++  key: string;
++  value: string;
++  claims: number;
++}
++
++/** The sheet's policy versions, oldest first. */
++export function getPolicyVersions(sheet: string): Promise<PolicyVersion[]> {
++  return getJson<PolicyVersion[]>(`${base(sheet)}/policy-versions`);
++}
++
+ /** The settings a save changes; a key left out stays as it is. A dated setting (all but the policy
+  *  date and the period numbering from) is recorded from its from-date (YYYY-MM-DD; left out or
+  *  blank: the sheet's today), keeping the values recorded from other dates. */
+diff --git a/src/main/frontend/src/components/Settings.svelte b/src/main/frontend/src/components/Settings.svelte
+index c9c95a4b..a9f7c51a 100644
+--- a/src/main/frontend/src/components/Settings.svelte
++++ b/src/main/frontend/src/components/Settings.svelte
+@@ -10,9 +10,23 @@
+   import { PROOF_KINDS, cents } from '../api/claims';
+   import { DATE, PCT } from '../api/rates';
+   import { type Grade } from '../api/people';
+-  import { DAYS, WHOLE, LIMIT, PERM, PERM_ACTIONS, ROLES, ROUNDING_MODES, STANDING, getSettings, saveSettings, setRole, type PermAction, type Settings, type SettingsChange } from '../api/settings';
++  import { DAYS, WHOLE, LIMIT, PERM, PERM_ACTIONS, ROLES, ROUNDING_MODES, STANDING, getPolicyVersions, getSettings, saveSettings, setRole, type PermAction, type PolicyVersion, type Settings, type SettingsChange } from '../api/settings';
+ 
+   const sheet = session.sheet;
++
++  // The policy versions as last shown (null: not shown, or being read again).
++  let policyShown = $state<PolicyVersion[] | null>(null);
++  let policyError = $state('');
++
++  async function showPolicy() {
++    policyShown = null;
++    policyError = '';
++    try {
++      policyShown = await getPolicyVersions(sheet);
++    } catch {
++      policyError = 'Could not read the policy versions.';
++    }
++  }
+   parentSheet.id = null; // until this sheet's settings are read
+ 
+   let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, capDated: [], policyVersions: [], floorDated: [], latePctDated: [], proofThreshold: null, noteThreshold: null, reviewThreshold: null, permissions: {}, graceDays: null, escalateAfter: null, reviewSla: null, pendingSla: null, maxOpen: null, scoreMid: null, scoreHigh: null, scoreLog: null, proofKinds: '', defaultGrade: null, entryDate: null, gradeGrace: {}, gradeProofThreshold: {}, pot: null, parent: null, fiscalStartMonth: 1, alertThreshold: null, rounding: null, roundingDated: [], gradeClerkLimit: {} });
+@@ -547,6 +561,15 @@
+       <input data-testid="setting-period-numbering-from" inputmode="numeric" placeholder="YYYY-MM-DD" bind:value={numberingFromValue} onfocus={() => (numberingFromTyped = true)} oninput={() => (numberingFromTyped = true)} />
+     </label>
+     <p>Policy version: <span data-testid="policy-version">{settings.policyVersions.length}</span></p>
++    <button type="button" data-testid="policy-show" onclick={showPolicy}>Show policy versions</button>
++    {#if policyError}<p data-testid="policy-error" role="alert">{policyError}</p>{/if}
++    {#if policyShown}
++      <ul>
++        {#each policyShown as v (v.version)}
++          <li data-testid="policy-line">{v.version} {v.from ?? 'start'} {v.key}={v.value} {v.claims}</li>
++        {/each}
++      </ul>
++    {/if}
+     <p>Cap in force: <span data-testid="setting-cap-current">{fig(settings.cap ?? '')}</span></p>
+     <label>
+       Cap: the most a person's due-total can be (blank: no cap)
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index aea1e38a..c2a7ec26 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -143,6 +143,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/rates/withdraw", Rollup.tracked(RateController::withdraw));
+             config.routes.post("/api/sheets/{id}/import-rates", RateController::importRates);
+             config.routes.get("/api/sheets/{id}/settings", SettingsController::list);
++            config.routes.get("/api/sheets/{id}/policy-versions", SettingsController::policyVersionList);
+             config.routes.post("/api/sheets/{id}/settings", Rollup.tracked(SettingsController::save));
+             config.routes.post("/api/sheets/{id}/roles", Rollup.tracked(SettingsController::setRole));
+             config.routes.get("/api/sheets/{id}/role", SettingsController::myRole);
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 906493dd..c1133a8f 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -694,12 +694,13 @@ public final class SettingsController {
+         }
+         if (POLICY_KEYS.contains(d[0])) {
+             try (PreparedStatement ps = c.prepareStatement(
+-                    "INSERT INTO policy_version (sheet_id, version_no, setting_key, from_date) SELECT ?, "
+-                            + "COALESCE(MAX(version_no), 0) + 1, ?, ? FROM policy_version WHERE sheet_id = ?")) {
++                    "INSERT INTO policy_version (sheet_id, version_no, setting_key, from_date, setting_value) SELECT ?, "
++                            + "COALESCE(MAX(version_no), 0) + 1, ?, ?, ? FROM policy_version WHERE sheet_id = ?")) {
+                 ps.setString(1, sheet);
+                 ps.setString(2, d[0]);
+                 ps.setDate(3, java.sql.Date.valueOf(typed == null ? today : typed));
+-                ps.setString(4, sheet);
++                ps.setString(4, d[1]);
++                ps.setString(5, sheet);
+                 ps.executeUpdate();
+             }
+         }
+@@ -730,6 +731,61 @@ public final class SettingsController {
+         return out;
+     }
+ 
++    /**
++     * A policy version as shown: its number, its from-date (null: it counts always), the setting saved
++     * with it and its value, and the number of the sheet's claims whose policy version it is.
++     */
++    public record PolicyVersion(int version, String from, String key, String value, int claims) {
++    }
++
++    /**
++     * GET /api/sheets/{id}/policy-versions — the sheet's policy versions, oldest first, each with the
++     * number of claims whose version it is (a claim's version: the number of versions whose from-date
++     * is on or before its date).
++     */
++    public static void policyVersionList(Context ctx) throws SQLException {
++        SheetController.user(ctx);
++        String sheet = SheetController.sheetId(ctx);
++        try (Connection c = SheetController.reading(ctx, sheet)) {
++            List<Object[]> rows = new ArrayList<>();
++            try (PreparedStatement ps = c.prepareStatement("SELECT version_no, from_date, setting_key, setting_value "
++                    + "FROM policy_version WHERE sheet_id = ? ORDER BY version_no")) {
++                ps.setString(1, sheet);
++                try (ResultSet rs = ps.executeQuery()) {
++                    while (rs.next()) {
++                        java.sql.Date d = rs.getDate(2);
++                        rows.add(new Object[] { rs.getInt(1), d == null ? null : d.toLocalDate(), rs.getString(3),
++                                rs.getString(4) });
++                    }
++                }
++            }
++            int[] counts = new int[rows.size() + 1];
++            try (PreparedStatement ps = c.prepareStatement("SELECT claim_date FROM claim WHERE sheet_id = ?")) {
++                ps.setString(1, sheet);
++                try (ResultSet rs = ps.executeQuery()) {
++                    while (rs.next()) {
++                        LocalDate date = rs.getDate(1).toLocalDate();
++                        int n = 0;
++                        for (Object[] r : rows) {
++                            LocalDate from = (LocalDate) r[1];
++                            if (from == null || !from.isAfter(date)) {
++                                n++;
++                            }
++                        }
++                        counts[n]++;
++                    }
++                }
++            }
++            List<PolicyVersion> out = new ArrayList<>();
++            for (int i = 0; i < rows.size(); i++) {
++                Object[] r = rows.get(i);
++                out.add(new PolicyVersion((Integer) r[0], r[1] == null ? null : r[1].toString(), (String) r[2],
++                        r[3] == null ? "" : (String) r[3], counts[i + 1]));
++            }
++            ctx.json(out);
++        }
++    }
++
+     /** A dated setting's value from a date on. */
+     public record DatedValue(String from, String value) {
+     }
+diff --git a/src/main/java/net/officefloor/hq/app/SheetCloneController.java b/src/main/java/net/officefloor/hq/app/SheetCloneController.java
+index 37f42f2f..ea30eb27 100644
+--- a/src/main/java/net/officefloor/hq/app/SheetCloneController.java
++++ b/src/main/java/net/officefloor/hq/app/SheetCloneController.java
+@@ -120,8 +120,8 @@ public final class SheetCloneController {
+         for (String sql : List.of(
+                 "INSERT INTO sheet_setting (sheet_id, setting_key, from_date, setting_value) "
+                         + "SELECT ?, setting_key, from_date, setting_value FROM sheet_setting WHERE sheet_id = ?",
+-                "INSERT INTO policy_version (sheet_id, version_no, setting_key, from_date) "
+-                        + "SELECT ?, version_no, setting_key, from_date FROM policy_version WHERE sheet_id = ?",
++                "INSERT INTO policy_version (sheet_id, version_no, setting_key, from_date, setting_value) "
++                        + "SELECT ?, version_no, setting_key, from_date, setting_value FROM policy_version WHERE sheet_id = ?",
+                 "INSERT INTO sheet_permission (sheet_id, action, roles) "
+                         + "SELECT ?, action, roles FROM sheet_permission WHERE sheet_id = ?",
+                 "INSERT INTO sheet_role (sheet_id, user_name, role) "
+diff --git a/src/main/resources/db/migration/V127__policy_version_value.sql b/src/main/resources/db/migration/V127__policy_version_value.sql
+new file mode 100644
+index 00000000..5a7e55ea
+--- /dev/null
++++ b/src/main/resources/db/migration/V127__policy_version_value.sql
+@@ -0,0 +1,6 @@
++-- Each policy version keeps the value saved with it, so the versions can be shown.
++ALTER TABLE policy_version ADD COLUMN setting_value VARCHAR(40);
++-- The versions made so far take the value recorded for their key on their from-date.
++UPDATE policy_version v SET setting_value = (
++    SELECT s.setting_value FROM sheet_setting s
++    WHERE s.sheet_id = v.sheet_id AND s.setting_key = v.setting_key AND s.from_date = v.from_date);
