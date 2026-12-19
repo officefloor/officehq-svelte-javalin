@@ -342,6 +342,17 @@ export function bulkReassign(sheet: string, claimIds: number[], personId: number
   return postJson<BulkReassigned>(`${sheetBase(sheet)}/bulk-reassign`, { claimIds, personId });
 }
 
+/** How a bulk void went: how many of the selected claims were voided and how many refused. */
+export interface BulkVoided {
+  voided: number;
+  refused: number;
+}
+
+/** Voids the selected claims in list order, each by the rules of voiding one claim, with the reason given. */
+export function bulkVoid(sheet: string, claimIds: number[], reason: string): Promise<BulkVoided> {
+  return postJson<BulkVoided>(`${sheetBase(sheet)}/bulk-void`, { claimIds, reason });
+}
+
 /** How a bulk re-date went: how many of the selected claims were re-dated and how many refused. */
 export interface BulkRedated {
   redated: number;

@@ -5,8 +5,9 @@
   import { session } from '../state/session.svelte';
   import { HttpError } from '../api/http';
   import { GRADES, addAlias, bulkGrade, bulkRetire, gradeOn, isActive, addPatron, addPerson, importPeople, cancelStatement, flagPerson, flagShown, holdCovers, holdPerson, liveClaims, claimedClaims, listPeople, mergePerson, movePerson, personTags, transferPerson, undoTransfer, patronShares, shareOf, quickAdd, retirePerson, unretirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
-  import { AMOUNT, reviewLate, bulkOpen, bulkReassign, bulkRedate, bulkSettle, cents, listTags, pasteClaims, claimedCents, money, statusCounts, tagList, type BulkOpened, type BulkReassigned, type BulkRedated, type BulkSettled, type Claim } from '../api/claims';
+  import { AMOUNT, reviewLate, bulkOpen, bulkReassign, bulkRedate, bulkSettle, bulkVoid, cents, listTags, pasteClaims, claimedCents, money, statusCounts, tagList, type BulkOpened, type BulkReassigned, type BulkRedated, type BulkSettled, type BulkVoided, type Claim } from '../api/claims';
   import { selection } from '../state/selection.svelte';
+  import { voidReasons } from '../state/voidReasons.svelte';
   import { agedCents, claimDueCents, DATE, dueText, listRates, overdueCents, personDueCents, settledOpenCents, type Rates as GradeRates } from '../api/rates';
   import Claims from './Claims.svelte';
   import Plans from './Plans.svelte';
@@ -808,6 +809,28 @@
     }
   }
 
+  /** The reason the selected claims are voided with (blank for none); how the last bulk void went. */
+  let voidReason = $state('');
+  let voidResult = $state<BulkVoided | null>(null);
+  let voidError = $state('');
+
+  async function voidSelected(): Promise<void> {
+    if (bulkRunning) return;
+    voidResult = null;
+    voidError = '';
+    bulkRunning = true;
+    try {
+      const result = await bulkVoid(sheet, selection.ids, voidReason);
+      selection.ids = [];
+      await load();
+      voidResult = result;
+    } catch {
+      voidError = 'Could not void the selected claims.';
+    } finally {
+      bulkRunning = false;
+    }
+  }
+
   /** The people selected (by their checkboxes) for a bulk grade, by id. */
   let selectedPeople = $state<number[]>([]);
   let bulkGradeValue = $state<Grade>('A');
@@ -1090,6 +1113,23 @@
         refused <span data-testid="bulk-redate-refused">{redateResult.refused}</span></p>
     {/if}
     {#if redateError}<p data-testid="bulk-redate-error" role="alert">{redateError}</p>{/if}
+    {#if voidReasons.list.length > 0}
+      <label>
+        Void reason
+        <select data-testid="bulk-void-reason" bind:value={voidReason} onchange={() => (voidError = '')}>
+          <option value="">(choose)</option>
+          {#each voidReasons.list as r (r)}<option value={r}>{r}</option>{/each}
+        </select>
+      </label>
+    {/if}
+    <button type="button" data-testid="bulk-void" disabled={bulkRunning} onclick={voidSelected}>
+      Void selected ({selection.ids.length})
+    </button>
+    {#if voidResult}
+      <p>Voided <span data-testid="bulk-voided">{voidResult.voided}</span>,
+        refused <span data-testid="bulk-void-refused">{voidResult.refused}</span></p>
+    {/if}
+    {#if voidError}<p data-testid="bulk-void-error" role="alert">{voidError}</p>{/if}
     <div data-testid="bulk-grade-form" oninput={() => (bulkGradeError = '')}>
       <label>
         Grade selected people

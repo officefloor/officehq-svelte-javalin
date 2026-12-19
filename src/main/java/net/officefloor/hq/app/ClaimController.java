@@ -1733,6 +1733,28 @@ public final class ClaimController {
         ctx.json(new BulkOpened(counts[0], counts[1]));
     }
 
+    /** The request body of a bulk void: the selected claims and the reason (from the sheet's list). */
+    public record BulkVoidBody(List<Long> claimIds, String reason) {
+    }
+
+    /** How a bulk void went: how many claims were voided and how many refused. */
+    public record BulkVoided(int voided, int refused) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/bulk-void — voids each selected claim, in list order, by exactly the rules
+     * of voiding one claim (see {@link #changeStatus}), with the one reason given; each that cannot be
+     * voided is refused and left as it is. Each claim is its own change, with its own CLAIM_VOIDED and
+     * rollup lines. Registered untracked, as {@link #bulkOpen}.
+     */
+    public static void bulkVoid(Context ctx) throws SQLException {
+        BulkVoidBody body = ctx.body().isBlank() ? null : ctx.bodyAsClass(BulkVoidBody.class);
+        List<Long> selected = body == null || body.claimIds() == null ? List.of() : body.claimIds();
+        String reason = body == null || body.reason() == null ? "" : body.reason().trim();
+        int[] counts = bulk(ctx, TRANSITIONS.get("void"), selected, reason);
+        ctx.json(new BulkVoided(counts[0], counts[1]));
+    }
+
     /**
      * How a bulk settle went: how many claims were settled (or made PENDING) and how many refused,
      * and the number of the sheet's last settle batch after it (0 when there has been none).
@@ -1810,10 +1832,15 @@ public final class ClaimController {
      * sheet's rollup lock; answers how many went through and how many were refused.
      */
     private static int[] bulk(Context ctx, Transition t) throws SQLException {
-        String user = SheetController.user(ctx);
-        String sheet = SheetController.sheetId(ctx);
         BulkBody body = ctx.bodyAsClass(BulkBody.class);
         List<Long> selected = body == null || body.claimIds() == null ? List.of() : body.claimIds();
+        return bulk(ctx, t, selected, null);
+    }
+
+    /** As {@link #bulk(Context, Transition)}, with the selected claims and a void's reason given. */
+    private static int[] bulk(Context ctx, Transition t, List<Long> selected, String reason) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = SheetController.sheetId(ctx);
         synchronized (Rollup.lock(sheet)) {
             int done = 0;
             int refused = 0;
@@ -1828,7 +1855,7 @@ public final class ClaimController {
                     c.setAutoCommit(false);
                     try {
                         Rollup.Snapshot before = Rollup.snapshot(c, sheet);
-                        Changed changed = transition(c, sheet, user, claimId, t, null);
+                        Changed changed = transition(c, sheet, user, claimId, t, reason);
                         List<String> lines = new ArrayList<>();
                         lines.addAll(changed.lines());
                         lines.addAll(Rollup.lines(sheet, user, before, Rollup.snapshot(c, sheet)));
