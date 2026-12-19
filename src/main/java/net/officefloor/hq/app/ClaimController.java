@@ -586,7 +586,7 @@ public final class ClaimController {
             // Its due-by (which an edit leaves as it is) may not be inside a closed period.
             PeriodController.requireOpenOn(c, sheet, LocalDate.parse(before.dueBy()));
             PersonController.requireNotRetiredOn(c, sheet, before.personId(), date);
-            String corrects = requireCorrects(c, sheet, before.personId(), amount, body);
+            String corrects = requireCorrects(c, sheet, before.personId(), amount, body, claimId);
             String ref = ref(body);
             requireRefFree(c, sheet, ref, claimId);
             String tags = tags(body);
@@ -825,6 +825,9 @@ public final class ClaimController {
             LocalDate deletedOn = lastLogged(c, sheet, claimId, "DELETED");
             if (deletedOn == null || !deletedOn.equals(SheetController.today(c, sheet))) {
                 throw new ConflictResponse("a deleted claim can be restored only on the day it was deleted");
+            }
+            if (was.corrects() != null) {
+                requireWithinRemaining(c, sheet, was.personId(), was.corrects(), new BigDecimal(was.amount()), claimId);
             }
         }
         if ((opening || reviewing) && t.from().contains(was.status())) {
@@ -2270,7 +2273,7 @@ public final class ClaimController {
      * SETTLED claim of the same person.
      */
     private static String requireCorrects(Connection c, String sheet, long personId, BigDecimal amount,
-            ClaimBody body) throws SQLException {
+            ClaimBody body, Long excludeId) throws SQLException {
         String raw = body == null || body.corrects() == null ? "" : body.corrects().trim();
         if (amount.signum() >= 0) {
             if (!raw.isEmpty()) {
@@ -2293,7 +2296,43 @@ public final class ClaimController {
                 }
             }
         }
+        requireWithinRemaining(c, sheet, personId, number, amount, excludeId);
         return number;
+    }
+
+    private static String requireCorrects(Connection c, String sheet, long personId, BigDecimal amount,
+            ClaimBody body) throws SQLException {
+        return requireCorrects(c, sheet, personId, amount, body, null);
+    }
+
+    /**
+     * Refuses (400) a correction of this (negative) amount larger than what remains of the claim it
+     * corrects: that claim's amount less the amounts of the corrections already made against it,
+     * VOID and DELETED ones left out (and {@code excludeId}, the claim being changed, if any).
+     */
+    static void requireWithinRemaining(Connection c, String sheet, long personId, String number,
+            BigDecimal amount, Long excludeId) throws SQLException {
+        BigDecimal remaining;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT k.amount + COALESCE((SELECT SUM(x.amount) FROM claim x WHERE x.sheet_id = k.sheet_id "
+                        + "AND x.person_id = k.person_id AND x.corrects = k.claim_number "
+                        + "AND x.status NOT IN ('VOID', 'DELETED') AND x.id <> ?), 0) "
+                        + "FROM claim k WHERE k.sheet_id = ? AND k.person_id = ? AND k.claim_number = ? AND k.status = 'SETTLED'")) {
+            ps.setLong(1, excludeId == null ? -1L : excludeId);
+            ps.setString(2, sheet);
+            ps.setLong(3, personId);
+            ps.setString(4, number);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new BadRequestResponse("a correction must name a settled claim of the same person");
+                }
+                remaining = rs.getBigDecimal(1);
+            }
+        }
+        if (amount.negate().compareTo(remaining) > 0) {
+            throw new BadRequestResponse("a correction may not exceed what remains of the claim it corrects ("
+                    + remaining.setScale(2).toPlainString() + ")");
+        }
     }
 
     private static LocalDate date(ClaimBody body, LocalDate today) {

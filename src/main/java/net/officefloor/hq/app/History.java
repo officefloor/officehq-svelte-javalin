@@ -308,7 +308,8 @@ public final class History implements org.h2.api.Trigger {
                 ps.executeUpdate();
             }
             // The sheet's ancestors (its parent, theirs, up to three levels), whose rates its grades fall
-            // back on: each one's row and rates as they stand now, so the view reads its parents' rates too.
+            // back on: each one's row as it stands now, and its rates as they stood at the end of the date
+            // (replayed as the sheet's own rows are), so the view reads its parents' rates too.
             java.util.Set<String> seen = new java.util.HashSet<>(List.of(sheet));
             String at = sheet;
             for (int level = 0; level < 3; level++) {
@@ -328,8 +329,8 @@ public final class History implements org.h2.api.Trigger {
                 try (Statement st = c.createStatement()) {
                     String id = "'" + parent.replace("'", "''") + "'";
                     st.execute("INSERT INTO " + SCHEMA + ".sheet SELECT * FROM PUBLIC.sheet WHERE id = " + id);
-                    st.execute("INSERT INTO " + SCHEMA + ".rate SELECT * FROM PUBLIC.rate WHERE sheet_id = " + id);
                 }
+                replayRates(c, parent, date);
                 at = parent;
             }
             try (Statement st = c.createStatement()) {
@@ -339,6 +340,54 @@ public final class History implements org.h2.api.Trigger {
         } catch (RuntimeException | SQLException e) {
             close(c);
             throw e;
+        }
+    }
+
+    /** Replays into {@code ASOF} the sheet's rates as they stood at the end of the date. */
+    private static void replayRates(Connection c, String sheet, LocalDate date) throws SQLException {
+        String table = "RATE";
+        if (!KEYS.containsKey(table)) {
+            return;
+        }
+        LinkedHashMap<List<Object>, Map<String, Object>> t = new LinkedHashMap<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT op, made_on, row_key, row_data "
+                + "FROM PUBLIC.row_history WHERE sheet_id = ? AND table_name = ? ORDER BY id")) {
+            ps.setString(1, sheet);
+            ps.setString(2, table);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    if (rs.getDate(2).toLocalDate().isAfter(date)) {
+                        continue;
+                    }
+                    List<Object> key = object(rs.getBytes(3));
+                    switch (rs.getString(1)) {
+                        case "I" -> t.put(key, new HashMap<>(History.<Map<String, Object>>object(rs.getBytes(4))));
+                        case "U" -> {
+                            Map<String, Object> row = t.remove(key);
+                            if (row != null) {
+                                row.putAll(History.<Map<String, Object>>object(rs.getBytes(4)));
+                                t.put(key(table, row), row);
+                            }
+                        }
+                        default -> t.remove(key);
+                    }
+                }
+            }
+        }
+        if (t.isEmpty()) {
+            return;
+        }
+        List<String> cols = COLUMNS.get(table);
+        String sql = "INSERT INTO " + SCHEMA + ".\"" + table + "\" (\"" + String.join("\", \"", cols)
+                + "\") VALUES (" + String.join(", ", java.util.Collections.nCopies(cols.size(), "?")) + ")";
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
+            for (Map<String, Object> row : t.values()) {
+                for (int i = 0; i < cols.size(); i++) {
+                    ps.setObject(i + 1, row.get(cols.get(i)));
+                }
+                ps.addBatch();
+            }
+            ps.executeBatch();
         }
     }
 
