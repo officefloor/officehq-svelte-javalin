@@ -1,0 +1,19 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp183-pa3a_zls
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202612111-sj/testing/.run/pw-artifacts  (attempt 1, exit 0)
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › cp183_period-lock.spec.ts:6:7 › period lock › period lock (14.4s)
+  ✓  2 [chromium] › cp183_period-lock.spec.ts:59:7 › period lock › period lock scenario 1 (48.3s)
+  ✓  3 [chromium] › cp183_period-lock.spec.ts:785:7 › period lock › period lock scenario 2 (28.1s)
+  ✓  4 [chromium] › cp183_period-lock.spec.ts:1271:7 › period lock › period lock scenario 3 (21.8s)
+
+  Slow test file: [chromium] › cp183_period-lock.spec.ts (1.9m)
+  Consider splitting slow test files to speed up parallel execution
+  4 passed (1.9m)

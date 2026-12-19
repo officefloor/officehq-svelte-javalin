@@ -1,0 +1,19 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp44-ifj6iefz
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202612111-sj/testing/.run/pw-artifacts  (attempt 1, exit 0)
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › cp44_rollup-overdue.spec.ts:6:7 › rollup overdue › rollup overdue (10.2s)
+  ✓  2 [chromium] › cp44_rollup-overdue.spec.ts:72:7 › rollup overdue › rollup overdue scenario 1 (18.4s)
+  ✓  3 [chromium] › cp44_rollup-overdue.spec.ts:267:7 › rollup overdue › rollup overdue scenario 2 (15.7s)
+  ✓  4 [chromium] › cp44_rollup-overdue.spec.ts:538:7 › rollup overdue › rollup overdue scenario 3 (16.0s)
+
+  Slow test file: [chromium] › cp44_rollup-overdue.spec.ts (1.0m)
+  Consider splitting slow test files to speed up parallel execution
+  4 passed (1.1m)

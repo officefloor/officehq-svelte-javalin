@@ -1,0 +1,19 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp124-iug45yhq
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202612111-sj/testing/.run/pw-artifacts  (attempt 1, exit 0)
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › cp124_retired-share-reallocates.spec.ts:6:7 › retired share reallocates › retired share reallocates (5.9s)
+  ✓  2 [chromium] › cp124_retired-share-reallocates.spec.ts:97:7 › retired share reallocates › retired share reallocates scenario 1 (40.9s)
+  ✓  3 [chromium] › cp124_retired-share-reallocates.spec.ts:567:7 › retired share reallocates › retired share reallocates scenario 2 (26.6s)
+  ✓  4 [chromium] › cp124_retired-share-reallocates.spec.ts:898:7 › retired share reallocates › retired share reallocates scenario 3 (17.7s)
+
+  Slow test file: [chromium] › cp124_retired-share-reallocates.spec.ts (1.5m)
+  Consider splitting slow test files to speed up parallel execution
+  4 passed (1.6m)

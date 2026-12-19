@@ -1,0 +1,45 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp186-au6h_nfr
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202612111-sj/testing/.run/pw-artifacts  (attempt 1, exit 1)
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › cp186_quarterly-periods.spec.ts:6:7 › quarterly periods › quarterly periods (6.1s)
+  ✘  2 [chromium] › cp186_quarterly-periods.spec.ts:90:7 › quarterly periods › quarterly periods scenario 1 (27.8s)
+  ✓  3 [chromium] › cp186_quarterly-periods.spec.ts:565:7 › quarterly periods › quarterly periods scenario 2 (21.9s)
+  ✓  4 [chromium] › cp186_quarterly-periods.spec.ts:959:7 › quarterly periods › quarterly periods scenario 3 (47.5s)
+
+
+  1) [chromium] › cp186_quarterly-periods.spec.ts:90:7 › quarterly periods › quarterly periods scenario 1 
+
+    Error: audit line 33
+      expected: CLAIM_OPENED sheet=smxtcixa8jwop by=wes person=Dot amount=10.35 date=2026-03-10 number=FY2026-2
+      actual:   CLAIM_OPENED sheet=smxtcixa8jwop by=wes person=Dot amount=10.35 date=2026-03-10 number=FY2026-1
+
+    [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32mtrue[39m
+    Received: [31mfalse[39m
+
+       at ../support/ui.ts:1613
+
+      1611 |     const e = expected[i];
+      1612 |     const ok = line === e || line.startsWith(e + ' ');
+    > 1613 |     expect(ok, `audit line ${i + 1}\n  expected: ${e}\n  actual:   ${line}`).toBe(true);
+           |                                                                              ^
+      1614 |   });
+      1615 | }
+      1616 |
+
+        at forEach (/home/daniel/ui-work/runs/202612111-sj/testing/e2e/support/ui.ts:1613:78)
+        at Object.expectAudit (/home/daniel/ui-work/runs/202612111-sj/testing/e2e/support/ui.ts:1610:9)
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp186_quarterly-periods.spec.ts:281:14
+
+  1 failed
+    [chromium] › cp186_quarterly-periods.spec.ts:90:7 › quarterly periods › quarterly periods scenario 1 
+  3 passed (1.8m)

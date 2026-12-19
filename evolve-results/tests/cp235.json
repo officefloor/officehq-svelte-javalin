@@ -1,0 +1,66 @@
+{
+  "checkpoint": 235,
+  "checkpoint_id": "cp235_bulk-hold",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 6,
+  "branch": "evolve/202612111-sj/just-solve/chain6",
+  "commit_sha": "7e6ce9344a53feb8572b8ec175498a2f652735fd",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-19T14:14:13",
+  "seconds": 127,
+  "build_log_file": "cp235.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp235_bulk-hold.spec.ts::bulk hold": true,
+      "cp235_bulk-hold.spec.ts::bulk hold scenario 1": true,
+      "cp235_bulk-hold.spec.ts::bulk hold scenario 2": true,
+      "cp235_bulk-hold.spec.ts::bulk hold scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp235_bulk-hold.spec.ts::bulk hold",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 11678,
+        "failure": ""
+      },
+      {
+        "test_id": "cp235_bulk-hold.spec.ts::bulk hold scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 24408,
+        "failure": ""
+      },
+      {
+        "test_id": "cp235_bulk-hold.spec.ts::bulk hold scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 23771,
+        "failure": ""
+      },
+      {
+        "test_id": "cp235_bulk-hold.spec.ts::bulk hold scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 27799,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

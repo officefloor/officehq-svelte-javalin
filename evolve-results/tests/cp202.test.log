@@ -1,0 +1,19 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp202-ibke96rp
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202612111-sj/testing/.run/pw-artifacts  (attempt 1, exit 0)
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › cp202_snapshot-comparison.spec.ts:6:7 › snapshot comparison › snapshot comparison (5.5s)
+  ✓  2 [chromium] › cp202_snapshot-comparison.spec.ts:55:7 › snapshot comparison › snapshot comparison scenario 1 (18.5s)
+  ✓  3 [chromium] › cp202_snapshot-comparison.spec.ts:632:7 › snapshot comparison › snapshot comparison scenario 2 (28.5s)
+  ✓  4 [chromium] › cp202_snapshot-comparison.spec.ts:1251:7 › snapshot comparison › snapshot comparison scenario 3 (30.5s)
+
+  Slow test file: [chromium] › cp202_snapshot-comparison.spec.ts (1.4m)
+  Consider splitting slow test files to speed up parallel execution
+  4 passed (1.4m)

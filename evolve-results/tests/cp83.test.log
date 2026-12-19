@@ -1,0 +1,19 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp83-ewht8gpe
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202612111-sj/testing/.run/pw-artifacts  (attempt 1, exit 0)
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › cp83_holidays.spec.ts:6:7 › holidays › holidays (11.5s)
+  ✓  2 [chromium] › cp83_holidays.spec.ts:95:7 › holidays › holidays scenario 1 (34.1s)
+  ✓  3 [chromium] › cp83_holidays.spec.ts:595:7 › holidays › holidays scenario 2 (27.3s)
+  ✓  4 [chromium] › cp83_holidays.spec.ts:1057:7 › holidays › holidays scenario 3 (36.1s)
+
+  Slow test file: [chromium] › cp83_holidays.spec.ts (1.8m)
+  Consider splitting slow test files to speed up parallel execution
+  4 passed (1.9m)

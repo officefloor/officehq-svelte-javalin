@@ -1,0 +1,19 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp203-yqpgohb4
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202612111-sj/testing/.run/pw-artifacts  (attempt 1, exit 0)
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › cp203_plan-pause.spec.ts:6:7 › plan pause › plan pause (14.5s)
+  ✓  2 [chromium] › cp203_plan-pause.spec.ts:56:7 › plan pause › plan pause scenario 1 (42.8s)
+  ✓  3 [chromium] › cp203_plan-pause.spec.ts:488:7 › plan pause › plan pause scenario 2 (30.2s)
+  ✓  4 [chromium] › cp203_plan-pause.spec.ts:1108:7 › plan pause › plan pause scenario 3 (25.4s)
+
+  Slow test file: [chromium] › cp203_plan-pause.spec.ts (1.9m)
+  Consider splitting slow test files to speed up parallel execution
+  4 passed (1.9m)

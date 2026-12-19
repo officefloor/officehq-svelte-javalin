@@ -1,0 +1,66 @@
+{
+  "checkpoint": 193,
+  "checkpoint_id": "cp193_sheet-age-buckets",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 6,
+  "branch": "evolve/202612111-sj/just-solve/chain6",
+  "commit_sha": "2b4ea44b1b3ec5c0f49a8faface09a8ad0a75330",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-19T04:39:52",
+  "seconds": 133,
+  "build_log_file": "cp193.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp193_sheet-age-buckets.spec.ts::sheet age buckets": true,
+      "cp193_sheet-age-buckets.spec.ts::sheet age buckets scenario 1": false,
+      "cp193_sheet-age-buckets.spec.ts::sheet age buckets scenario 2": true,
+      "cp193_sheet-age-buckets.spec.ts::sheet age buckets scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp193_sheet-age-buckets.spec.ts::sheet age buckets",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 8926,
+        "failure": ""
+      },
+      {
+        "test_id": "cp193_sheet-age-buckets.spec.ts::sheet age buckets scenario 1",
+        "category": "functionality",
+        "passed": false,
+        "duration_ms": 36197,
+        "failure": "Error: \u001b[31mTimed out 5000ms waiting for \u001b[39m\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nLocator: getByTestId('person-row-4').getByTestId('person-statement-line-line')\n\u001b[32m- Expected  - 1\u001b[39m\n\u001b[31m+ Received  + 1\u001b[39m\n\n\u001b[2m  Array [\u001b[22m\n\u001b[32m-   \"2026-04-08 0.00\",\u001b[39m\n\u001b[2m    \"2026-04-02 0.00\",\u001b[22m\n\u001b[31m+   \"2026-04-08 0.00\",\u001b[39m\n\u001b[2m  ]\u001b[22m\nCall log:\n  \u001b[2m- expect.toHaveText with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for getByTestId('person-row-4').getByTestId('person-statement-line-line')\u001b[22m\n\u001b[2m  -   locator resolved to 2 elements\u001b[22m\n\u001b[2m  -   locator resolved to 2 elements\u001b[22m\n\u001b[2m  -   locator resolved to 2 elements\u001b[22m\n\u001b[2m  -   locator resolved to 2 elements\u001b[22m\n\u001b[2m  -   locator resolved to 2 elements\u001b[22m\n\u001b[2m  -   locator resolved to 2 elements\u001b[22m\n\u001b[2m  -   locator resolved to 2 elements\u001b[22m\n\u001b[2m  -   locator resolved to 2 elements\u001b[22m\n\u001b[2m  -   locator resolved to 2 elements\u001b[22m\n\n\n  329 |     await expect(pg_uma.getByTestId(\"person-row-\" + p_ada).getByTestId(\"person-tags\")).toHaveText(\"\");\n  330 |     await expect(pg_uma.getByTestId(\"person-row-\" + p_ada).getByTestId(\"person-snapshot-line\")).toHaveText([\"2026-03-20 0.00\"]);\n> 331 |     await expect(pg_uma.getByTestId(\"person-row-\" + p_ada).getByTestId(\"person-statement-line-line\")).toHaveText([\"2026-04-08 0.00\", \"2026-04-02 0.00\"]);\n      |                                                                                                       ^\n  332 |     await expect(pg_uma.getByTestId(\"person-row-\" + p_ada).getByTestId(\"person-flag-shown\")).toHaveText(\"\");\n  333 |     await expect(pg_uma.getByTestId(\"person-row-\" + p_ada).getByTestId(\"person-period-P1-due-total\")).toHaveText(\"0.00\");\n  334 |     await expect(pg_uma.getByTestId(\"person-row-\" + p_ada).getByTestId(\"person-period-P2-due-total\")).toHaveText(\"0.00\");\n\n    at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp193_sheet-age-buckets.spec.ts:331:103 | Error: \u001b[31mTimed out 5000ms waiting for \u001b[39m\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nLocator: getByTestId('person-row-4').getByTestId('person-statement-line-line')\n\u001b[32m- Expected  - 1\u001b[39m\n\u001b[31m+ Received  + 1\u001b[39m\n\n\u001b[2m  Array [\u001b[22m\n\u001b[32m-   \"2026-04-08 0.00\",\u001b[39m\n\u001b[2m    \"2026-04-02 0.00\",\u001b[22m\n\u001b[31m+   \"2026-04-08 0.00\",\u001b[39m\n\u001b[2m  ]\u001b[22m\nCall log:\n  \u001b[2m- expect.toHaveText with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for getByTestId('person-row-4').getByTestId('person-statement-line-line')\u001b[22m\n\u001b[2m  -   locator resolved to 2 elements\u001b[22m\n\u001b[2m  -   locator resolved to 2 elements\u001b[22m\n\u001b[2m  -   locator resolved to 2 elements\u001b[22m\n\u001b[2m  -   locator resolved to 2 elements\u001b[22m\n\u001b[2m  -   locator resolved to 2 elements\u001b[22m\n\u001b[2m  -   locator resolved to 2 elements\u001b[22m\n\u001b[2m  -   locator resolved to 2 elements\u001b[22m\n\u001b[2m  -   locator resolved to 2 elements\u001b[22m\n\u001b[2m  -   locator resolved to 2 elements\u001b[22m\n"
+      },
+      {
+        "test_id": "cp193_sheet-age-buckets.spec.ts::sheet age buckets scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 20507,
+        "failure": ""
+      },
+      {
+        "test_id": "cp193_sheet-age-buckets.spec.ts::sheet age buckets scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 19306,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

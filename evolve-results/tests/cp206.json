@@ -1,0 +1,66 @@
+{
+  "checkpoint": 206,
+  "checkpoint_id": "cp206_restricted-role",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 6,
+  "branch": "evolve/202612111-sj/just-solve/chain6",
+  "commit_sha": "22c145f226e2fb8f93a2bed3ed682003148cfc8d",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-19T06:50:39",
+  "seconds": 151,
+  "build_log_file": "cp206.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp206_restricted-role.spec.ts::restricted role": true,
+      "cp206_restricted-role.spec.ts::restricted role scenario 1": true,
+      "cp206_restricted-role.spec.ts::restricted role scenario 2": true,
+      "cp206_restricted-role.spec.ts::restricted role scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp206_restricted-role.spec.ts::restricted role",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 17656,
+        "failure": ""
+      },
+      {
+        "test_id": "cp206_restricted-role.spec.ts::restricted role scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 30883,
+        "failure": ""
+      },
+      {
+        "test_id": "cp206_restricted-role.spec.ts::restricted role scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 28436,
+        "failure": ""
+      },
+      {
+        "test_id": "cp206_restricted-role.spec.ts::restricted role scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 32181,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}
