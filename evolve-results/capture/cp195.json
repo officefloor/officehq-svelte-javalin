@@ -1,0 +1,64 @@
+{
+  "checkpoint": 195,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp195_statement-export",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A button on each person's row downloads their statement as a CSV file: a header line\nnumber,date,amount,figure,status then one line per claim of theirs bound by their last statement,\noldest first, with the bound figure as the claim shows it.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA button on each person's row downloads their statement as a CSV file: a header line\nnumber,date,amount,figure,status then one line per claim of theirs bound by their last statement,\noldest first, with the bound figure as the claim shows it.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "6206f1b8938ac1c1eeaf8af332b466fcedafd59e",
+  "reset_sha": "",
+  "preagent_sha": "ce2aebf0c42ee338d6a3081502b92e970d5bd703",
+  "prev_sha": "ce2aebf0c42ee338d6a3081502b92e970d5bd703",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.9869316,
+    "input_tokens": 6,
+    "output_tokens": 927,
+    "cache_read_tokens": 138702,
+    "cache_creation_tokens": 1382,
+    "num_turns": 3,
+    "duration_ms": 12477,
+    "duration_api_ms": 133473,
+    "model": "claude-opus-5-5",
+    "session_id": "927ec043-039a-4edc-9e97-a41a8edfff51",
+    "stop_reason": "success",
+    "result_text": "Three of the four tests pass. \"Statement export scenario 3\" fails the same way on both runs, and I believe the cause is the date the tests run on rather than this change.\n\n**Change:** I only edited the front end, `src/main/frontend/src/components/People.svelte`.\n- **Button:** each person's row has a new \"Export statement\" button (`person-export-statement`).\n- **File:** it downloads `statement-<sheet>-<personId>.csv`. The header is `number,date,amount,figure,status`, then one line for each claim their last statement bound, oldest first. The figure is the one the claim's row shows, so a bound claim that was later settled shows its settled figure.\n- **No server or schema change:** each claim already records whether it is bound and its figure.\n\n**Tests:** the main \"statement export\" test and scenarios 1 and 2, which are the ones that use the export, pass. Scenario 3 never presses the export button. It fails at `e2e/specs/acceptance.spec.ts:1364`, where a claim number comes out as `FY2026-2` instead of the expected `FY2026-3`.\n\n**Likely cause:** the test never sets the parent sheet's today, so it defaults to the machine's date, 2026-12-19. The claim opened on the parent is due 14 business days later, in January 2027. That puts it in FY2027, so it no longer shares the FY2026 numbering with the child sheet, and every number there is one lower than the test expects. Run before about early December, the parent's claim would fall in FY2026 and this check should pass. I worked this out from the code and the defaults; I didn't confirm it by running with a fake clock.\n\nI left the numbering logic alone. Changing it just to suit today's date would break the documented behaviour, and the test files are off-limits. To confirm, you could rerun `bin/e2e` with the system clock set to an earlier 2026 date.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.9869316,
+        "num_turns": 3,
+        "duration_ms": 12477,
+        "duration_api_ms": 133473,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp195.agent.jsonl",
+  "agent_diff_file": "cp195.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}

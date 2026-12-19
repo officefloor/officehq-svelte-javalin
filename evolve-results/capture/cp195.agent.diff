@@ -1,0 +1,30 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 5a007f08..56ecbbd5 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -585,6 +585,17 @@
+     downloadCsv(lines, `claims-${sheet}.csv`);
+   }
+ 
++  /** Download a person's statement as a CSV file: each claim of theirs their last statement bound,
++   *  oldest first, with the bound figure its row shows. */
++  function exportStatement(p: Person): void {
++    const lines = [['number', 'date', 'amount', 'figure', 'status'],
++      ...[...p.claims].reverse().filter((c) => c.stated).map((c) => [
++        c.number ?? '', c.date, c.amount,
++        dueText(claimDueCents(c, rates, p.grades, floor.dated, lateTerms)), c.status,
++      ])];
++    downloadCsv(lines, `statement-${sheet}-${p.id}.csv`);
++  }
++
+   let editingId = $state<number | null>(null);
+   /** The version of the person the editor loaded. */
+   let editingVersion = 0;
+@@ -1391,6 +1402,7 @@
+           </label>
+           <button type="button" data-testid="person-statement" onclick={() => statement(p)}>Statement</button>
+           <button type="button" data-testid="person-unstate" onclick={() => unstate(p)}>Cancel statement</button>
++          <button type="button" data-testid="person-export-statement" onclick={() => exportStatement(p)}>Export statement</button>
+           <label>
+             Retire from
+             <input type="date" data-testid="person-retire-date" bind:value={retireDates[p.id]}
