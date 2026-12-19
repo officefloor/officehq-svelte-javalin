@@ -1,0 +1,123 @@
+diff --git a/src/main/frontend/src/api/settings.ts b/src/main/frontend/src/api/settings.ts
+index 2fcf3ce4..88f8b4e1 100644
+--- a/src/main/frontend/src/api/settings.ts
++++ b/src/main/frontend/src/api/settings.ts
+@@ -196,3 +196,8 @@ export function saveSettings(sheet: string, change: SettingsChange): Promise<Set
+ export function setRole(sheet: string, user: string, role: string): Promise<Settings> {
+   return postJson<Settings>(`${base(sheet)}/roles`, { user, role });
+ }
++
++/** The signed-in user's role on the sheet (a delegation in force counted); as it stood on the as-of date when one is shown. */
++export async function getMyRole(sheet: string): Promise<Role> {
++  return (await getJson<{ role: Role }>(`${base(sheet)}/role`)).role;
++}
+diff --git a/src/main/frontend/src/components/Dashboard.svelte b/src/main/frontend/src/components/Dashboard.svelte
+new file mode 100644
+index 00000000..c324b0a2
+--- /dev/null
++++ b/src/main/frontend/src/components/Dashboard.svelte
+@@ -0,0 +1,26 @@
++<script lang="ts">
++  let { steward, pending, review, overdue }: {
++    /** Whether the signed-in user is a steward on the sheet (as of the as-of date when one is shown). */
++    steward: boolean;
++    /** The sheet's PENDING claims. */
++    pending: number;
++    /** The sheet's REVIEW claims. */
++    review: number;
++    /** The sheet's overdue claims among those that count. */
++    overdue: number;
++  } = $props();
++</script>
++
++<section data-testid="steward-dashboard">
++  <span>Pending <span data-testid="dash-pending-count">{steward ? pending : ''}</span></span>
++  <span>Review <span data-testid="dash-review-count">{steward ? review : ''}</span></span>
++  <span>Overdue <span data-testid="dash-overdue-count">{steward ? overdue : ''}</span></span>
++</section>
++
++<style>
++  section {
++    display: flex;
++    gap: 1rem;
++    padding: 0.5rem 0;
++  }
++</style>
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index cf3355a3..8706f5f6 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -23,7 +23,8 @@
+   import Consolidated from './Consolidated.svelte';
+   import { getDescendants, type DescendantFigures } from '../api/sheets';
+   import { listPeriods, periodOf, periodDueCents, personPeriodDueCents, personPeriodCarriedCents, classicPeriodDueCents, type Period } from '../api/periods';
+-  import { getSettings, type Settings } from '../api/settings';
++  import { getMyRole, getSettings, type Role, type Settings } from '../api/settings';
++  import Dashboard from './Dashboard.svelte';
+   import { floor } from '../state/floor.svelte';
+   import { late } from '../state/late.svelte';
+   import { cap } from '../state/cap.svelte';
+@@ -32,6 +33,8 @@
+   const sheet = session.sheet;
+ 
+   let people = $state<Person[]>([]);
++  /** The signed-in user's role on the sheet (as of the as-of date when one is shown); null until read. */
++  let myRole = $state<Role | null>(null);
+   let loadError = $state('');
+   let rates = $state<GradeRates>([]);
+   let periods = $state<Period[]>([]);
+@@ -854,7 +857,7 @@
+   async function load(): Promise<void> {
+     try {
+       let settings: Settings;
+-      [people, rates, periods, settings, tagsUsed, descendants, plans] = await Promise.all([listPeople(sheet), listRates(sheet), listPeriods(sheet), getSettings(sheet), listTags(sheet), getDescendants(sheet, session.asOf !== ''), listPlans(sheet)]);
++      [people, rates, periods, settings, tagsUsed, descendants, plans, myRole] = await Promise.all([listPeople(sheet), listRates(sheet), listPeriods(sheet), getSettings(sheet), listTags(sheet), getDescendants(sheet, session.asOf !== ''), listPlans(sheet), getMyRole(sheet)]);
+       floor.dated = settings.floorDated;
+       late.pct = settings.latePctDated;
+       late.policyDate = settings.policyDate ?? '';
+@@ -986,6 +989,10 @@
+ </script>
+ 
+ <Header peopleCount={people.length} {statuses} {dueTotal} overdueTotal={overdueAll.total} {mine} {myCrewDue} />
++<Dashboard steward={myRole === 'steward'}
++  pending={statuses.find((s) => s.status === 'PENDING')?.count ?? 0}
++  review={statuses.find((s) => s.status === 'REVIEW')?.count ?? 0}
++  overdue={overdueAll.count} />
+ <!-- As of a date, the consolidated figures are the sheet's own and its descendants', each as it stood at the end of that date. -->
+ {#if session.asOf}
+   <Consolidated peopleCount={descendants.peopleCount} dueTotal={descendants.dueTotal} overdueTotal={descendants.overdueTotal} />
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index dedd8b64..fb03ee40 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -126,6 +126,7 @@ public class Application {
+             config.routes.get("/api/sheets/{id}/settings", SettingsController::list);
+             config.routes.post("/api/sheets/{id}/settings", Rollup.tracked(SettingsController::save));
+             config.routes.post("/api/sheets/{id}/roles", Rollup.tracked(SettingsController::setRole));
++            config.routes.get("/api/sheets/{id}/role", SettingsController::myRole);
+             config.routes.get("/api/sheets/{id}/delegations", DelegationController::list);
+             config.routes.post("/api/sheets/{id}/delegations", Rollup.tracked(DelegationController::add));
+             config.routes.get("/api/sheets/{id}/holidays", HolidayController::list);
+diff --git a/src/main/java/net/officefloor/hq/app/SettingsController.java b/src/main/java/net/officefloor/hq/app/SettingsController.java
+index 02c38ca7..397fbaf8 100644
+--- a/src/main/java/net/officefloor/hq/app/SettingsController.java
++++ b/src/main/java/net/officefloor/hq/app/SettingsController.java
+@@ -154,6 +154,18 @@ public final class SettingsController {
+         }
+     }
+ 
++    /**
++     * GET /api/sheets/{id}/role — the signed-in user's role on the sheet, a delegation in force on
++     * the sheet's today counted: as it stood at the end of the as-of date when one is given.
++     */
++    public static void myRole(Context ctx) throws SQLException {
++        String user = SheetController.user(ctx);
++        String sheet = SheetController.sheetId(ctx);
++        try (Connection c = SheetController.reading(ctx, sheet)) {
++            ctx.json(Map.of("role", roleOf(c, sheet, user)));
++        }
++    }
++
+     /** POST /api/sheets/{id}/roles — give a user name a role on the sheet. */
+     public static void setRole(Context ctx) throws SQLException {
+         String user = SheetController.user(ctx);
