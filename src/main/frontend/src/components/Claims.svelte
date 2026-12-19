@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../state/locale.svelte';
   import { floor } from '../state/floor.svelte';
   import { late } from '../state/late.svelte';
   import { session } from '../state/session.svelte';
@@ -688,14 +689,14 @@
         <input type="checkbox" data-testid="claim-select" aria-label="Select claim"
           checked={selection.ids.includes(c.id)} onchange={(e) => select(c.id, e.currentTarget.checked)} />
         <span>#<span data-testid="claim-number">{c.number ?? ''}</span></span>
-        <span data-testid="claim-amount">{c.amount}</span>
+        <span data-testid="claim-amount">{fig(c.amount)}</span>
         <span data-testid="claim-date">{c.date}</span>
         <span>period <span data-testid="claim-period">{periodOf(periods, c.dueBy)?.name ?? ''}</span></span>
         <span data-testid="claim-note">{c.note}</span>
         <span>ref <span data-testid="claim-ref">{c.ref ?? ''}</span></span>
         <span>tags <span data-testid="claim-tags">{tagList(c).join(', ')}</span></span>
         <span>corrects #<span data-testid="claim-corrects">{c.corrects ?? ''}</span></span>
-        <span>due <span data-testid="claim-due">{dueText(claimDueCents(c, rates, grades, floor.dated, lateTerms))}</span></span>
+        <span>due <span data-testid="claim-due">{fig(dueText(claimDueCents(c, rates, grades, floor.dated, lateTerms)))}</span></span>
         <span>due by <span data-testid="claim-due-by">{dueBy(c)}</span></span>
         <span>overdue <span data-testid="claim-overdue">{overdue(c, session.today) ? 'yes' : 'no'}</span></span>
         <span data-testid="claim-status">{c.status}</span>

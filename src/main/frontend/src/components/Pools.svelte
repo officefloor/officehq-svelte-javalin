@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../state/locale.svelte';
   import { session } from '../state/session.svelte';
   import { HttpError } from '../api/http';
   import { SHARE, addPool, addPoolMember, allCuts, getPools, memberKey, totalHundredths, type Pool, type PoolMember } from '../api/pools';
@@ -150,14 +151,14 @@
       {@const cut = poolCuts.get(pool.id) ?? null}
       <li data-testid={`pool-row-${pool.name}`}>
         <strong data-testid="pool-name">{pool.name}</strong>
-        <span>total share <span data-testid="pool-total-share">{(t / 100).toFixed(2)}</span></span>
+        <span>total share <span data-testid="pool-total-share">{fig((t / 100).toFixed(2))}</span></span>
         <span>balanced <span data-testid="pool-balanced">{t === 10000 ? 'yes' : 'no'}</span></span>
         <ul>
           {#each pool.members as m (memberKey(m))}
             <li data-testid={`pool-member-${pool.name}-${memberKey(m)}`}>
               <span data-testid="pool-member-name">{m.poolId !== null ? `pool:${m.name}` : memberName(m)}</span>
-              <span data-testid="pool-share">{m.share}</span>
-              <span>cut <span data-testid="pool-cut">{cut?.get(memberKey(m)) ?? ''}</span></span>
+              <span data-testid="pool-share">{fig(m.share)}</span>
+              <span>cut <span data-testid="pool-cut">{fig(cut?.get(memberKey(m)) ?? '')}</span></span>
               {#if m.from || m.to}<span>({m.from ?? '…'} – {m.to ?? '…'})</span>{/if}
               {#if retired(m)}<span>(retired)</span>{/if}
             </li>

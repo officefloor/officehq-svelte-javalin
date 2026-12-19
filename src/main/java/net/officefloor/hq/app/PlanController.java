@@ -126,7 +126,8 @@ public final class PlanController {
 
     /**
      * POST /api/sheets/{id}/plans/generate — make the plans' claims due by the sheet's today (see the
-     * class comment). One change: written in one transaction, its audit lines once it commits.
+     * class comment). One change: written in one transaction, its audit lines once it commits. A
+     * viewer's generate goes through and makes nothing.
      */
     public static void generate(Context ctx) throws SQLException {
         String user = SheetController.user(ctx);
@@ -135,6 +136,10 @@ public final class PlanController {
         int made = 0;
         try (Connection c = Database.dataSource().getConnection()) {
             LocalDate today = SheetController.today(c, sheet);
+            if (SettingsController.isViewer(c, sheet, user)) {
+                ctx.json(new Generated(0)); // a viewer's generate goes through and makes nothing
+                return;
+            }
             List<Plan> plans = plans(c, sheet);
             c.setAutoCommit(false);
             try {

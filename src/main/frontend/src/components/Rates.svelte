@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../state/locale.svelte';
   import { session } from '../state/session.svelte';
   import { GRADES, type Grade, type Person } from '../api/people';
   import { money } from '../api/claims';
@@ -114,11 +115,11 @@
   <ul data-testid="rates-list">
     {#each GRADES as g (g)}
       <li>
-        Grade {g}, in force today: <span data-testid="rate-current-{g}">{rateOn(rates, g, session.today) ?? 'n/a'}</span>
+        Grade {g}, in force today: <span data-testid="rate-current-{g}">{fig(rateOn(rates, g, session.today) ?? 'n/a')}</span>
         <ul>
           {#each rates.filter((r) => r.grade === g && r.level === 0) as r (r.from)}
             <li data-testid="rate-row-{g}-{r.from ?? 'start'}">
-              <span data-testid="rate-pct">{r.pct}</span>% from {r.from ?? 'the start'}{#if r.to}
+              <span data-testid="rate-pct">{fig(r.pct)}</span>% from {r.from ?? 'the start'}{#if r.to}
                 through <span data-testid="rate-to">{r.to}</span>{/if}
               (version <span data-testid="rate-version">{r.version}</span>)
             </li>
@@ -176,7 +177,7 @@
     {#if preview}
       <p>
         <span data-testid="rate-preview-count">{preview.count}</span> claims would change, by
-        <span data-testid="rate-preview-diff">{money(preview.diff)}</span>
+        <span data-testid="rate-preview-diff">{fig(money(preview.diff))}</span>
       </p>
     {/if}
     {#if previewError}<p data-testid="rate-preview-error" role="alert">{previewError}</p>{/if}

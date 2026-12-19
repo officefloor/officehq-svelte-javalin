@@ -13,6 +13,8 @@
 //   session.sortBy  // how the people list is ordered on screen: 'added' (list order), 'name', 'grade' or
 //                   // 'due-total'; belongs to this user's screen only, kept across sheet loads
 
+import { locale } from './locale.svelte';
+
 export type SortKey = 'added' | 'name' | 'grade' | 'due-total';
 
 export const session = $state<{ user: string; sheet: string; today: string; archived: boolean; lastSettleBatch: number;
@@ -25,4 +27,5 @@ export function signIn(name: string): void {
   session.archived = false;
   session.lastSettleBatch = 0;
   session.asOf = '';
+  locale.value = 'en'; // until the user's own saved locale is read
 }

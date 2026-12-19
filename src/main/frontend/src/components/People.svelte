@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../state/locale.svelte';
   import { downloadCsv } from '../lib/csv';
   import { session } from '../state/session.svelte';
   import { HttpError } from '../api/http';
@@ -956,13 +957,13 @@
 
 <section data-testid="people">
   <h2>People</h2>
-  <p>Claimed in total: <span data-testid="rollup-claimed-total">{money(claimedTotal)}</span></p>
-  <p>Due in total: <span data-testid="rollup-due-total">{money(dueTotal)}</span></p>
-  <p>Settled in total: <span data-testid="rollup-settled-total">{money(settledOpenAll.settled)}</span>,
-    open in total: <span data-testid="rollup-open-total">{money(settledOpenAll.open)}</span></p>
+  <p>Claimed in total: <span data-testid="rollup-claimed-total">{fig(money(claimedTotal))}</span></p>
+  <p>Due in total: <span data-testid="rollup-due-total">{fig(money(dueTotal))}</span></p>
+  <p>Settled in total: <span data-testid="rollup-settled-total">{fig(money(settledOpenAll.settled))}</span>,
+    open in total: <span data-testid="rollup-open-total">{fig(money(settledOpenAll.open))}</span></p>
   <p>Overdue: <span data-testid="rollup-overdue-count">{overdueAll.count}</span>
-    claims, due <span data-testid="rollup-overdue-total">{money(overdueAll.total)}</span></p>
-  <p>Cuts in total: <span data-testid="rollup-cut-total">{money(cutTotal)}</span></p>
+    claims, due <span data-testid="rollup-overdue-total">{fig(money(overdueAll.total))}</span></p>
+  <p>Cuts in total: <span data-testid="rollup-cut-total">{fig(money(cutTotal))}</span></p>
   {#if loadError}<p data-testid="people-error" role="alert">{loadError}</p>{/if}
 
   <div data-testid="bulk-actions">
@@ -1168,21 +1169,21 @@
           <span>terms <span data-testid="person-terms">{p.terms ?? ''}</span></span>
           <span>contact <span data-testid="person-contact">{p.contact ?? ''}</span></span>
           <span>tags <span data-testid="person-tags">{personTags(p).join(', ')}</span></span>
-          <span>claimed <span data-testid="person-claimed">{money(claimedCents(liveClaims(p, session.today)))}</span></span>
-          <span>due <span data-testid="person-due-total">{dueText(personDue(p))}</span></span>
-          <span>cuts <span data-testid="person-cut-total">{money(cutTotals.get(p.id) ?? 0)}</span></span>
+          <span>claimed <span data-testid="person-claimed">{fig(money(claimedCents(liveClaims(p, session.today))))}</span></span>
+          <span>due <span data-testid="person-due-total">{fig(dueText(personDue(p)))}</span></span>
+          <span>cuts <span data-testid="person-cut-total">{fig(money(cutTotals.get(p.id) ?? 0))}</span></span>
           {#each periods as pd (pd.id)}
-            <span>{pd.name} due <span data-testid="person-period-{pd.name}-due-total">{money(personPeriodDueCents(pd, p, rates, floor.dated, lateTerms))}</span></span>
+            <span>{pd.name} due <span data-testid="person-period-{pd.name}-due-total">{fig(money(personPeriodDueCents(pd, p, rates, floor.dated, lateTerms)))}</span></span>
           {/each}
-          <span>settled <span data-testid="person-settled-total">{money(so.settled)}</span></span>
-          <span>open <span data-testid="person-open-total">{money(so.open)}</span></span>
+          <span>settled <span data-testid="person-settled-total">{fig(money(so.settled))}</span></span>
+          <span>open <span data-testid="person-open-total">{fig(money(so.open))}</span></span>
           <span>overdue <span data-testid="person-overdue-count">{od.count}</span></span>
-          <span>overdue due <span data-testid="person-overdue-total">{money(od.total)}</span></span>
-          <span>aged 0-30 <span data-testid="person-aged-0-30">{money(aged.upTo30)}</span></span>
-          <span>31-60 <span data-testid="person-aged-31-60">{money(aged.upTo60)}</span></span>
-          <span>61+ <span data-testid="person-aged-61">{money(aged.over60)}</span></span>
+          <span>overdue due <span data-testid="person-overdue-total">{fig(money(od.total))}</span></span>
+          <span>aged 0-30 <span data-testid="person-aged-0-30">{fig(money(aged.upTo30))}</span></span>
+          <span>31-60 <span data-testid="person-aged-31-60">{fig(money(aged.upTo60))}</span></span>
+          <span>61+ <span data-testid="person-aged-61">{fig(money(aged.over60))}</span></span>
           <span>statements <span data-testid="person-statement-count">{p.statementCount}</span></span>
-          <span>last stated <span data-testid="person-stated-total">{p.statedTotal ?? ''}</span></span>
+          <span>last stated <span data-testid="person-stated-total">{fig(p.statedTotal ?? '')}</span></span>
           <span>on <span data-testid="person-statement-date">{p.statementDate ?? ''}</span></span>
           <span>retired <span data-testid="person-retired">{p.retiredFrom !== null ? 'yes' : 'no'}</span></span>
           <span>from <span data-testid="person-retired-from">{p.retiredFrom ?? ''}</span></span>
@@ -1195,8 +1196,8 @@
           <span>active <span data-testid="person-active">{isActive(p, session.today) ? 'yes' : 'no'}</span></span>
           <span>on hold <span data-testid="person-hold">{p.held ? 'yes' : 'no'}</span></span>
           <span>patrons <span data-testid="person-patrons">{patronNames(p)}</span></span>
-          <span>backing <span data-testid="person-backing">{money(backing(p))}</span></span>
-          <span>excess <span data-testid="person-excess">{money(personExcess(p))}</span></span>
+          <span>backing <span data-testid="person-backing">{fig(money(backing(p)))}</span></span>
+          <span>excess <span data-testid="person-excess">{fig(money(personExcess(p)))}</span></span>
           <label>
             Patron
             <select data-testid="person-patron-select" bind:value={patronChoices[p.id]}

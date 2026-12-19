@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../state/locale.svelte';
   import { session } from '../state/session.svelte';
   import { floor } from '../state/floor.svelte';
   import { late } from '../state/late.svelte';
@@ -367,7 +368,7 @@
 <section data-testid="settings">
   <h2>Settings</h2>
   <form data-testid="settings-form" onsubmit={submitSettings} oninput={() => (settingsError = '')}>
-    <p>Clerk limit in force (on the sheet's today): <span data-testid="setting-clerk-limit-current">{settings.clerkLimit ?? ''}</span></p>
+    <p>Clerk limit in force (on the sheet's today): <span data-testid="setting-clerk-limit-current">{fig(settings.clerkLimit ?? '')}</span></p>
     <label>
       Clerk limit (blank: no limit)
       <input data-testid="setting-clerk-limit" inputmode="decimal" bind:value={clerkLimit} onfocus={() => (clerkLimitTyped = true)} oninput={() => (clerkLimitTyped = true)} />
@@ -376,7 +377,7 @@
       Clerk limit from (blank: the sheet's today)
       <input data-testid="setting-clerk-limit-from" inputmode="numeric" placeholder="YYYY-MM-DD" bind:value={fromValue['clerk-limit']} oninput={() => (clerkLimitTyped = true)} />
     </label>
-    <p>Floor in force: <span data-testid="setting-floor-current">{settings.floor}</span></p>
+    <p>Floor in force: <span data-testid="setting-floor-current">{fig(settings.floor)}</span></p>
     <label>
       Floor: the least a claim's live due can be (blank: 1.00)
       <input data-testid="setting-floor" inputmode="decimal" bind:value={floorValue} onfocus={() => (floorTyped = true)} oninput={() => (floorTyped = true)} />
@@ -416,7 +417,7 @@
         <input data-testid="setting-grace-{g}-from" inputmode="numeric" placeholder="YYYY-MM-DD" bind:value={fromValue[`grace-${g}`]} oninput={() => (gradeGraceTyped[g] = true)} />
       </label>
     {/each}
-    <p>Late percent in force: <span data-testid="setting-late-pct-current">{settings.latePct}</span></p>
+    <p>Late percent in force: <span data-testid="setting-late-pct-current">{fig(settings.latePct)}</span></p>
     <label>
       Late percent: added to an overdue claim's due for every full 30 days overdue (blank: 0.00)
       <input data-testid="setting-late-pct" inputmode="decimal" bind:value={latePctValue} onfocus={() => (latePctTyped = true)} oninput={() => (latePctTyped = true)} />
@@ -435,7 +436,7 @@
       Period numbering from: once the sheet's today is on or after it, a claim opened is numbered within its period (blank: off)
       <input data-testid="setting-period-numbering-from" inputmode="numeric" placeholder="YYYY-MM-DD" bind:value={numberingFromValue} onfocus={() => (numberingFromTyped = true)} oninput={() => (numberingFromTyped = true)} />
     </label>
-    <p>Cap in force: <span data-testid="setting-cap-current">{settings.cap ?? ''}</span></p>
+    <p>Cap in force: <span data-testid="setting-cap-current">{fig(settings.cap ?? '')}</span></p>
     <label>
       Cap: the most a person's due-total can be (blank: no cap)
       <input data-testid="setting-cap" inputmode="decimal" bind:value={capValue} onfocus={() => (capTyped = true)} oninput={() => (capTyped = true)} />
@@ -444,7 +445,7 @@
       Cap from (blank: the sheet's today)
       <input data-testid="setting-cap-from" inputmode="numeric" placeholder="YYYY-MM-DD" bind:value={fromValue['cap']} oninput={() => (capTyped = true)} />
     </label>
-    <p>Proof threshold in force: <span data-testid="setting-proof-threshold-current">{settings.proofThreshold ?? ''}</span></p>
+    <p>Proof threshold in force: <span data-testid="setting-proof-threshold-current">{fig(settings.proofThreshold ?? '')}</span></p>
     <label>
       Proof threshold: a claim whose due is above the one in force on its date needs a proof to be settled or approved (blank: none)
       <input data-testid="setting-proof-threshold" inputmode="decimal" bind:value={proofThresholdValue} onfocus={() => (proofThresholdTyped = true)} oninput={() => (proofThresholdTyped = true)} />
@@ -454,7 +455,7 @@
       <input data-testid="setting-proof-threshold-from" inputmode="numeric" placeholder="YYYY-MM-DD" bind:value={fromValue['proof-threshold']} oninput={() => (proofThresholdTyped = true)} />
     </label>
     {#each GRADES as g (g)}
-      <p>Proof threshold for grade {g} in force (blank: the sheet's): <span data-testid="setting-proof-threshold-{g}-current">{settings.gradeProofThreshold[g] ?? ''}</span></p>
+      <p>Proof threshold for grade {g} in force (blank: the sheet's): <span data-testid="setting-proof-threshold-{g}-current">{fig(settings.gradeProofThreshold[g] ?? '')}</span></p>
       <label>
         Proof threshold for grade {g}: used instead of the sheet's for a claim of a person of grade {g} on its date (blank: none, the sheet's)
         <input data-testid="setting-proof-threshold-{g}" inputmode="decimal" bind:value={gradeProofValue[g]} onfocus={() => (gradeProofTyped[g] = true)} oninput={() => (gradeProofTyped[g] = true)} />
@@ -464,7 +465,7 @@
         <input data-testid="setting-proof-threshold-{g}-from" inputmode="numeric" placeholder="YYYY-MM-DD" bind:value={fromValue[`proof-threshold-${g}`]} oninput={() => (gradeProofTyped[g] = true)} />
       </label>
     {/each}
-    <p>Note threshold in force: <span data-testid="setting-note-threshold-current">{settings.noteThreshold ?? ''}</span></p>
+    <p>Note threshold in force: <span data-testid="setting-note-threshold-current">{fig(settings.noteThreshold ?? '')}</span></p>
     <label>
       Note threshold: a claim whose due is above the one in force on its date cannot be opened with an empty note (blank: none)
       <input data-testid="setting-note-threshold" inputmode="decimal" bind:value={noteThresholdValue} onfocus={() => (noteThresholdTyped = true)} oninput={() => (noteThresholdTyped = true)} />
@@ -473,7 +474,7 @@
       Note threshold from (blank: the sheet's today)
       <input data-testid="setting-note-threshold-from" inputmode="numeric" placeholder="YYYY-MM-DD" bind:value={fromValue['note-threshold']} oninput={() => (noteThresholdTyped = true)} />
     </label>
-    <p>Review threshold in force: <span data-testid="setting-review-threshold-current">{settings.reviewThreshold ?? ''}</span></p>
+    <p>Review threshold in force: <span data-testid="setting-review-threshold-current">{fig(settings.reviewThreshold ?? '')}</span></p>
     <label>
       Review threshold: a claim whose due is above the one in force on its date goes to review when opened, for a steward to open (blank: none)
       <input data-testid="setting-review-threshold" inputmode="decimal" bind:value={reviewThresholdValue} onfocus={() => (reviewThresholdTyped = true)} oninput={() => (reviewThresholdTyped = true)} />
@@ -492,12 +493,12 @@
       Entry date: while set, a new claim with no date typed is dated it instead of the sheet's today (blank: off)
       <input data-testid="setting-entry-date" inputmode="numeric" placeholder="YYYY-MM-DD" bind:value={entryDateValue} onfocus={() => (entryDateTyped = true)} oninput={() => (entryDateTyped = true)} />
     </label>
-    <p>Pot (blank: none): <span data-testid="setting-pot-current">{settings.pot ?? ''}</span></p>
+    <p>Pot (blank: none): <span data-testid="setting-pot-current">{fig(settings.pot ?? '')}</span></p>
     <label>
       Pot: shared out among each balanced pool's members as their cuts (blank: none)
       <input data-testid="setting-pot" inputmode="decimal" bind:value={potValue} onfocus={() => (potTyped = true)} oninput={() => (potTyped = true)} />
     </label>
-    <p>Alert threshold (blank: off): <span data-testid="setting-alert-threshold-current">{settings.alertThreshold ?? ''}</span></p>
+    <p>Alert threshold (blank: off): <span data-testid="setting-alert-threshold-current">{fig(settings.alertThreshold ?? '')}</span></p>
     <label>
       Alert threshold: a person whose due-total rises above it is alerted in the audit (blank: off)
       <input data-testid="setting-alert-threshold" inputmode="decimal" bind:value={alertThresholdValue} onfocus={() => (alertThresholdTyped = true)} oninput={() => (alertThresholdTyped = true)} />

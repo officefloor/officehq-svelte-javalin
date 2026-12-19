@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../state/locale.svelte';
   import { money } from '../api/claims';
 
   let { peopleCount, dueTotal, overdueTotal }: {
@@ -13,8 +14,8 @@
 
 <section data-testid="consolidated">
   <span>Consolidated: people <span data-testid="consolidated-people-count">{peopleCount}</span></span>
-  <span>due <span data-testid="consolidated-due-total">{money(dueTotal)}</span></span>
-  <span>overdue <span data-testid="consolidated-overdue-total">{money(overdueTotal)}</span></span>
+  <span>due <span data-testid="consolidated-due-total">{fig(money(dueTotal))}</span></span>
+  <span>overdue <span data-testid="consolidated-overdue-total">{fig(money(overdueTotal))}</span></span>
 </section>
 
 <style>

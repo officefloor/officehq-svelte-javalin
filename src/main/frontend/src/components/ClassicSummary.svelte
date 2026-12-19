@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../state/locale.svelte';
   import { money } from '../api/claims';
   import type { Period } from '../api/periods';
 
@@ -14,7 +15,7 @@
 
 <section data-testid="classic-summary">
   <h2>Classic summary</h2>
-  <p>Due in total: <span data-testid="classic-due-total">{money(dueTotal)}</span></p>
+  <p>Due in total: <span data-testid="classic-due-total">{fig(money(dueTotal))}</span></p>
   {#if periods.length > 0}
     <table>
       <thead><tr><th>Period</th><th>Due</th></tr></thead>
@@ -22,7 +23,7 @@
         {#each periods as p (p.id)}
           <tr>
             <td>{p.name}</td>
-            <td data-testid="classic-period-{p.name}-due-total">{money(periodDue(p))}</td>
+            <td data-testid="classic-period-{p.name}-due-total">{fig(money(periodDue(p)))}</td>
           </tr>
         {/each}
       </tbody>

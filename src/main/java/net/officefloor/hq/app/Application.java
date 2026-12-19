@@ -49,7 +49,8 @@ public class Application {
             // A viewer may change nothing: every change on a sheet is refused (403) before it runs,
             // writing nothing. Loading a sheet is not a change; a bulk action goes through, refusing
             // each selected claim by its own rules (a viewer's role is allowed no action); a viewer's
-            // bulk grade goes through and grades nobody, and their bulk retire retires nobody.
+            // bulk grade goes through and grades nobody, their bulk retire retires nobody, and their
+            // plan generate goes through and makes nothing.
             config.routes.before("/api/sheets/{id}/*", Application::refuseViewer);
             // An archived sheet stays visible and refuses every change (409) before it runs, writing
             // nothing. A bulk action goes through, refusing each selected claim.
@@ -61,6 +62,9 @@ public class Application {
 
             // REST endpoints. Every change is wrapped with Rollup.tracked, so its rollup lines
             // follow it in the audit.
+            // The signed-in user's own preferences, kept per user across sheets.
+            config.routes.get("/api/user/locale", UserController::locale);
+            config.routes.post("/api/user/locale", UserController::setLocale);
             config.routes.post("/api/sheets/{id}/load", SheetController::load);
             config.routes.post("/api/sheets/{id}/archive", Rollup.tracked(SheetController::archive));
             config.routes.post("/api/sheets/{id}/today", Rollup.tracked(SheetController::setToday));
@@ -163,7 +167,7 @@ public class Application {
         String path = ctx.path();
         if (path.endsWith("/load") || path.endsWith("/bulk-open") || path.endsWith("/bulk-settle")
                 || path.endsWith("/bulk-reassign") || path.endsWith("/bulk-redate") || path.endsWith("/bulk-grade")
-                || path.endsWith("/bulk-retire")) {
+                || path.endsWith("/bulk-retire") || path.endsWith("/plans/generate")) {
             return;
         }
         String user = ctx.header(SheetController.USER_HEADER);

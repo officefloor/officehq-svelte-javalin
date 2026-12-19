@@ -1,6 +1,7 @@
 <script lang="ts">
   import { session } from '../state/session.svelte';
   import SignIn from '../components/SignIn.svelte';
+  import UserLocale from '../components/UserLocale.svelte';
   import SheetPicker from '../components/SheetPicker.svelte';
   import SheetToday from '../components/SheetToday.svelte';
   import AsOf from '../components/AsOf.svelte';
@@ -18,6 +19,7 @@
   <SignIn />
 {:else}
   <p>Signed in as <span data-testid="current-user">{session.user}</span></p>
+  <UserLocale />
   <SheetPicker />
   {#if session.sheet}
     <AsOf />

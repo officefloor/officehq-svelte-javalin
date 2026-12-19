@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../state/locale.svelte';
   import { floor } from '../state/floor.svelte';
   import { session } from '../state/session.svelte';
   import { late } from '../state/late.svelte';
@@ -183,8 +184,8 @@
         <li data-testid="period-row-{p.name}">
           <span data-testid="period-name">{p.name}</span>
           <span data-testid="period-from">{p.from}</span> to <span data-testid="period-to">{p.to}</span>
-          <span>due <span data-testid="period-due-total">{money(periodDueCents(p, people, rates, floor.dated, lateTerms))}</span></span>
-          <span>cap <span data-testid="period-cap">{p.cap ?? ''}</span></span>
+          <span>due <span data-testid="period-due-total">{fig(money(periodDueCents(p, people, rates, floor.dated, lateTerms)))}</span></span>
+          <span>cap <span data-testid="period-cap">{fig(p.cap ?? '')}</span></span>
           <span data-testid="period-fy">{fiscalYear(p.from, fiscal.startMonth)}</span>
           <span>closed <span data-testid="period-closed">{p.closed ? 'yes' : p.softClosed ? 'soft' : 'no'}</span></span>
           <button type="button" data-testid="period-close" onclick={() => close(p)}>Close</button>

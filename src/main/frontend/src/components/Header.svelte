@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fig } from '../state/locale.svelte';
   import { money, type ClaimStatus } from '../api/claims';
   import { dueText } from '../api/rates';
 
@@ -22,10 +23,10 @@
   {#each statuses as s (s.status)}
     <span>{s.status} <span data-testid="header-claims-{s.status}-count">{s.count}</span></span>
   {/each}
-  <span>Due <span data-testid="header-due-total">{money(dueTotal)}</span></span>
-  <span>Overdue <span data-testid="header-overdue-total">{money(overdueTotal)}</span></span>
-  <span>My due <span data-testid="my-due-total">{mine ? dueText(mine.due) : ''}</span></span>
-  <span>My overdue <span data-testid="my-overdue-total">{mine ? money(mine.overdue) : ''}</span></span>
+  <span>Due <span data-testid="header-due-total">{fig(money(dueTotal))}</span></span>
+  <span>Overdue <span data-testid="header-overdue-total">{fig(money(overdueTotal))}</span></span>
+  <span>My due <span data-testid="my-due-total">{fig(mine ? dueText(mine.due) : '')}</span></span>
+  <span>My overdue <span data-testid="my-overdue-total">{fig(mine ? money(mine.overdue) : '')}</span></span>
 </header>
 
 <style>
