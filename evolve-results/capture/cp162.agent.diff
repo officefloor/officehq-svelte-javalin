@@ -1,0 +1,155 @@
+diff --git a/src/main/frontend/src/api/audit.ts b/src/main/frontend/src/api/audit.ts
+index e4ae062b..12b71b40 100644
+--- a/src/main/frontend/src/api/audit.ts
++++ b/src/main/frontend/src/api/audit.ts
+@@ -5,3 +5,8 @@ export function getAuditLines(sheet: string, name: string): Promise<string[]> {
+   const q = name.trim() ? `?name=${encodeURIComponent(name.trim())}` : '';
+   return getJson<string[]>(`/api/sheets/${encodeURIComponent(sheet)}/audit${q}`);
+ }
++
++/** The sheet's audit lines about a claim as the file holds them, newest first. */
++export function getClaimTimeline(sheet: string, claimId: number): Promise<string[]> {
++  return getJson<string[]>(`/api/sheets/${encodeURIComponent(sheet)}/claims/${claimId}/timeline`);
++}
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index 76a1a0ce..f336ce89 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -8,6 +8,7 @@
+   import { claimFromTemplate } from '../api/templates';
+   import { selection, select } from '../state/selection.svelte';
+   import { HttpError } from '../api/http';
++  import { getClaimTimeline } from '../api/audit';
+   import {
+     AMOUNT, CLAIM_AMOUNT, addClaim, deferClaim, remindClaim, deferred, dueBy, overdue, changeClaimStatus, redateClaim, resettleClaim, splitClaim, addClaimProof, addClaimComment, addClaimLine, updateClaim, lockClaim, unlockClaim, lockedBy, refTaken, tagList, type Claim, type ClaimAction,
+   } from '../api/claims';
+@@ -230,6 +231,19 @@
+   }
+ 
+   /** The comment typed on each claim, by claim id. */
++  /** The audit lines shown for each claim whose timeline was asked for, by claim id. */
++  let timelines = $state<Record<number, string[]>>({});
++
++  async function showTimeline(c: Claim): Promise<void> {
++    if (actionError?.id === c.id) actionError = null;
++    delete timelines[c.id];
++    try {
++      timelines[c.id] = await getClaimTimeline(session.sheet, c.id);
++    } catch {
++      actionError = { id: c.id, message: 'Could not read the claim\'s timeline.' };
++    }
++  }
++
+   let commentTexts = $state<Record<number, string>>({});
+ 
+   // The server refuses a blank comment, and a comment by a viewer, on an archived sheet or in the
+@@ -778,6 +792,12 @@
+         <input data-testid="claim-comment-text" aria-label="Comment" placeholder="Comment"
+           bind:value={() => commentTexts[c.id] ?? '', (v) => { commentTexts[c.id] = v; if (actionError?.id === c.id) actionError = null; }} />
+         <button type="button" data-testid="claim-comment-add" onclick={() => addComment(c)}>Comment</button>
++        <button type="button" data-testid="claim-timeline" onclick={() => showTimeline(c)}>Timeline</button>
++        {#if timelines[c.id]}
++          <ol data-testid="claim-timeline-lines" aria-label="Timeline">
++            {#each timelines[c.id] as line, i (i)}<li data-testid="claim-timeline-line">{line}</li>{/each}
++          </ol>
++        {/if}
+         {#if actionError?.id === c.id}<p data-testid="claim-error" role="alert">{actionError.message}</p>{/if}
+       </li>
+     {/each}
+diff --git a/src/main/java/net/officefloor/hq/app/Application.java b/src/main/java/net/officefloor/hq/app/Application.java
+index 7fa36923..52251b81 100644
+--- a/src/main/java/net/officefloor/hq/app/Application.java
++++ b/src/main/java/net/officefloor/hq/app/Application.java
+@@ -130,6 +130,7 @@ public class Application {
+             config.routes.post("/api/sheets/{id}/holidays", Rollup.tracked(HolidayController::add));
+             config.routes.get("/api/sheets/{id}/void-reasons", VoidReasonController::list);
+             config.routes.get("/api/sheets/{id}/audit", AuditController::list);
++            config.routes.get("/api/sheets/{id}/claims/{claimId}/timeline", AuditController::timeline);
+             config.routes.post("/api/sheets/{id}/void-reasons", Rollup.tracked(VoidReasonController::add));
+             config.routes.get("/api/sheets/{id}/pools", PoolController::list);
+             config.routes.post("/api/sheets/{id}/pools", Rollup.tracked(PoolController::add));
+diff --git a/src/main/java/net/officefloor/hq/app/AuditController.java b/src/main/java/net/officefloor/hq/app/AuditController.java
+index 4302789a..287eefae 100644
+--- a/src/main/java/net/officefloor/hq/app/AuditController.java
++++ b/src/main/java/net/officefloor/hq/app/AuditController.java
+@@ -79,6 +79,80 @@ public final class AuditController {
+         return out;
+     }
+ 
++    /** Any key=value field; its value runs up to the next " key=" field or the line's end. */
++    private static final Pattern FIELD =
++            Pattern.compile(" ([A-Za-z][A-Za-z0-9_-]*)=(.*?)(?= [A-Za-z][A-Za-z0-9_-]*=|$)");
++
++    /**
++     * GET /api/sheets/{id}/claims/{claimId}/timeline — the sheet's audit lines about the claim, newest
++     * first, as the file holds them: for a numbered claim the lines carrying number=&lt;its number&gt;;
++     * for a claim with no number the lines carrying no number that name its person, amount and date
++     * together.
++     */
++    public static void timeline(Context ctx) throws SQLException {
++        SheetController.user(ctx);
++        String sheet = SheetController.sheetId(ctx);
++        long claimId;
++        try {
++            claimId = Long.parseLong(ctx.pathParam("claimId"));
++        } catch (NumberFormatException e) {
++            throw new io.javalin.http.NotFoundResponse("no such claim");
++        }
++        String number;
++        String person;
++        String amount;
++        String date;
++        try (Connection c = Database.dataSource().getConnection();
++                PreparedStatement ps = c.prepareStatement(
++                        "SELECT cl.claim_number, p.name, cl.amount, cl.claim_date FROM claim cl "
++                                + "JOIN person p ON p.id = cl.person_id WHERE cl.id = ? AND cl.sheet_id = ?")) {
++            ps.setLong(1, claimId);
++            ps.setString(2, sheet);
++            try (ResultSet rs = ps.executeQuery()) {
++                if (!rs.next()) {
++                    throw new io.javalin.http.NotFoundResponse("no such claim");
++                }
++                number = rs.getString(1);
++                person = key(rs.getString(2));
++                amount = rs.getBigDecimal(3).setScale(2).toPlainString();
++                date = rs.getDate(4).toLocalDate().toString();
++            }
++        }
++        String mark = " sheet=" + sheet + " ";
++        List<String> out = new ArrayList<>();
++        for (String line : Audit.lines()) {
++            if (!(line + " ").contains(mark)) {
++                continue;
++            }
++            java.util.Map<String, List<String>> fields = fields(line);
++            List<String> numbers = fields.getOrDefault("number", List.of());
++            boolean about;
++            if (number != null) {
++                about = numbers.contains(number);
++            } else {
++                about = numbers.isEmpty()
++                        && fields.getOrDefault("person", List.of()).stream().anyMatch(v -> key(v).equals(person))
++                        && fields.getOrDefault("amount", List.of()).contains(amount)
++                        && fields.getOrDefault("date", List.of()).contains(date);
++            }
++            if (about) {
++                out.add(line);
++            }
++        }
++        Collections.reverse(out);
++        ctx.json(out);
++    }
++
++    /** The line's fields: each key with its values, in order. */
++    private static java.util.Map<String, List<String>> fields(String line) {
++        java.util.Map<String, List<String>> out = new java.util.HashMap<>();
++        Matcher m = FIELD.matcher(line);
++        while (m.find()) {
++            out.computeIfAbsent(m.group(1), k -> new ArrayList<>()).add(m.group(2));
++        }
++        return out;
++    }
++
+     /** The name and origin sheet of each person of the name on the sheet who was brought there by a transfer. */
+     private static List<String[]> origins(String sheet, String name) throws SQLException {
+         List<String[]> out = new ArrayList<>();
