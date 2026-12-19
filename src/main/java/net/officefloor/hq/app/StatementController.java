@@ -31,7 +31,8 @@ public final class StatementController {
 
     /**
      * A person's statements as the front end sees them: how many, the last one's due-total and date, and
-     * every statement standing, oldest first (by date, then by their place among the person's statements).
+     * every statement standing in their place among the person's statements (by seq, then id), so
+     * the last line is the last statement.
      */
     public record Summary(long count, String statedTotal, String date, List<Line> lines) {
         static final Summary NONE = new Summary(0, null, null, List.of());
@@ -275,7 +276,7 @@ public final class StatementController {
                 "SELECT s.person_id, COUNT(*) OVER (PARTITION BY s.person_id) cnt, s.due_total, s.statement_date, "
                         + "ROW_NUMBER() OVER (PARTITION BY s.person_id ORDER BY s.seq DESC, s.id DESC) rn "
                         + "FROM statement s WHERE s.sheet_id = ? "
-                        + "ORDER BY s.person_id, s.statement_date, s.seq, s.id")) {
+                        + "ORDER BY s.person_id, s.seq, s.id")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {

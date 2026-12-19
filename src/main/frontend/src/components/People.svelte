@@ -101,6 +101,22 @@
     return { settled: each.reduce((s, x) => s + x.settled, 0), open: each.reduce((s, x) => s + x.open, 0) };
   });
 
+  /** A person's OPEN and PENDING claims' due figures in cents by age (see agedCents). */
+  function personAged(p: Person): { upTo30: number; upTo60: number; over60: number } {
+    return agedCents(liveClaims(p, session.today), rates, p.grades, floor.dated, lateTerms);
+  }
+
+  // The sheet's age buckets: everyone's buckets added up, not trimmed.
+  let agedAll = $derived.by(() => {
+    const out = { upTo30: 0, upTo60: 0, over60: 0 };
+    for (const a of people.map(personAged)) {
+      out.upTo30 += a.upTo30;
+      out.upTo60 += a.upTo60;
+      out.over60 += a.over60;
+    }
+    return out;
+  });
+
   // The sheet's due-total skips anyone whose grade has no rate, and is trimmed.
   let dueTotal = $derived(trimmedSum(people.map(personDue).filter((d): d is number => d !== null)));
 
@@ -1066,6 +1082,9 @@
     open in total: <span data-testid="rollup-open-total">{fig(money(settledOpenAll.open))}</span></p>
   <p>Overdue: <span data-testid="rollup-overdue-count">{overdueAll.count}</span>
     claims, due <span data-testid="rollup-overdue-total">{fig(money(overdueAll.total))}</span></p>
+  <p>Aged 0-30: <span data-testid="rollup-aged-0-30">{fig(money(agedAll.upTo30))}</span>,
+    31-60: <span data-testid="rollup-aged-31-60">{fig(money(agedAll.upTo60))}</span>,
+    61+: <span data-testid="rollup-aged-61">{fig(money(agedAll.over60))}</span></p>
   <p>Cuts in total: <span data-testid="rollup-cut-total">{fig(money(cutTotal))}</span></p>
   {#if loadError}<p data-testid="people-error" role="alert">{loadError}</p>{/if}
 
@@ -1267,7 +1286,7 @@
       {#each shownPeople as p (p.id)}
         {@const od = personOverdue(p)}
         {@const so = personSettledOpen(p)}
-        {@const aged = agedCents(liveClaims(p, session.today), rates, p.grades, floor.dated, lateTerms)}
+        {@const aged = personAged(p)}
         <li data-testid="person-row-{p.id}">
           <input type="checkbox" data-testid="person-select" aria-label="Select {p.name}"
             checked={selectedPeople.includes(p.id)} onchange={(e) => selectPerson(p.id, e.currentTarget.checked)} />
