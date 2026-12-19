@@ -120,35 +120,83 @@ public final class PoolController {
     }
 
     /**
-     * The pools, each with its members' cut history: for every period whose to-date is on or before
-     * the sheet's today (by from-date), each member's cut as it stood at the end of that period (the
-     * sheet as it stood then, that day its today; see {@link History#asOf}), by member key and then
-     * period name; null when there was none.
+     * Fixes, inside the caller's transaction, every pool member's cut for the period as it stands
+     * now (replacing any fixed before), as a close or soft-close does.
+     */
+    static void freezeCuts(Connection c, String sheet, long periodId) throws SQLException {
+        thawCuts(c, periodId);
+        try (PreparedStatement ps = c.prepareStatement(
+                "INSERT INTO period_pool_cut (period_id, pool_id, member_key, cut) VALUES (?, ?, ?, ?)")) {
+            for (Pool p : pools(c, sheet)) {
+                for (Member m : p.members()) {
+                    ps.setLong(1, periodId);
+                    ps.setLong(2, p.id());
+                    ps.setString(3, key(m));
+                    ps.setBigDecimal(4, m.cut() == null ? null : new BigDecimal(m.cut()));
+                    ps.addBatch();
+                }
+            }
+            ps.executeBatch();
+        }
+    }
+
+    /** Drops the period's fixed cuts, so they are live again (a reopen). */
+    static void thawCuts(Connection c, long periodId) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("DELETE FROM period_pool_cut WHERE period_id = ?")) {
+            ps.setLong(1, periodId);
+            ps.executeUpdate();
+        }
+    }
+
+    /**
+     * The pools, each with its members' cut history, by member key and then period name (periods by
+     * from-date): for every closed or soft-closed period, each member's cut as it was fixed when the
+     * period was closed (null for a member who had none then, or was not yet a member); for every
+     * other period whose to-date is on or before the sheet's today, each member's cut as it stood at
+     * the end of that period (the sheet as it stood then, that day its today; see
+     * {@link History#asOf}); null when there was none.
      */
     static List<Pool> withHistory(Connection c, String sheet, List<Pool> pools) throws SQLException {
         LocalDate today = SheetController.today(c, sheet);
-        Map<String, LocalDate> periods = new LinkedHashMap<>();
+        record Shown(long id, LocalDate to, boolean fixed) {
+        }
+        Map<String, Shown> periods = new LinkedHashMap<>();
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT name, to_date FROM period WHERE sheet_id = ? AND to_date <= ? ORDER BY from_date")) {
+                "SELECT id, name, to_date, closed OR soft_closed FROM period WHERE sheet_id = ? "
+                        + "AND (to_date <= ? OR closed = TRUE OR soft_closed = TRUE) ORDER BY from_date")) {
             ps.setString(1, sheet);
             ps.setDate(2, Date.valueOf(today));
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    periods.put(rs.getString(1), rs.getDate(2).toLocalDate());
+                    periods.put(rs.getString(2), new Shown(rs.getLong(1), rs.getDate(3).toLocalDate(), rs.getBoolean(4)));
                 }
             }
         }
         // Per period: the cuts then, by pool id and member key.
         Map<String, Map<Long, Map<String, String>>> then = new LinkedHashMap<>();
-        for (Map.Entry<String, LocalDate> period : periods.entrySet()) {
+        for (Map.Entry<String, Shown> period : periods.entrySet()) {
             Map<Long, Map<String, String>> cuts = new LinkedHashMap<>();
-            try (History.AsOf view = History.asOf(sheet, period.getValue())) {
-                for (Pool p : pools(view.connection(), sheet)) {
-                    Map<String, String> byMember = new LinkedHashMap<>();
-                    for (Member m : p.members()) {
-                        byMember.put(key(m), m.cut());
+            if (period.getValue().fixed()) {
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT pool_id, member_key, cut FROM period_pool_cut WHERE period_id = ?")) {
+                    ps.setLong(1, period.getValue().id());
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            BigDecimal cut = rs.getBigDecimal(3);
+                            cuts.computeIfAbsent(rs.getLong(1), k -> new LinkedHashMap<>())
+                                    .put(rs.getString(2), cut == null ? null : cut.setScale(2).toPlainString());
+                        }
                     }
-                    cuts.put(p.id(), byMember);
+                }
+            } else {
+                try (History.AsOf view = History.asOf(sheet, period.getValue().to())) {
+                    for (Pool p : pools(view.connection(), sheet)) {
+                        Map<String, String> byMember = new LinkedHashMap<>();
+                        for (Member m : p.members()) {
+                            byMember.put(key(m), m.cut());
+                        }
+                        cuts.put(p.id(), byMember);
+                    }
                 }
             }
             then.put(period.getKey(), cuts);

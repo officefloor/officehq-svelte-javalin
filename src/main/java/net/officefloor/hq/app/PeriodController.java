@@ -620,7 +620,8 @@ public final class PeriodController {
 
     /**
      * Closes an open period whose row the caller holds locked, inside the caller's transaction:
-     * fixes its due-total and each person's due-total for it, and audits PERIOD_CLOSED (with
+     * fixes its due-total, each person's due-total for it and every pool member's cut as it stands
+     * now, and audits PERIOD_CLOSED (with
      * auto=yes at its end when it was closed by a change of the sheet's today).
      */
     private static void closeLocked(Connection c, String sheet, String user, long periodId, String name,
@@ -663,6 +664,7 @@ public final class PeriodController {
             }
             ps.executeBatch();
         }
+        PoolController.freezeCuts(c, sheet, periodId);
         Audit.record((soft ? "PERIOD_SOFT_CLOSED" : "PERIOD_CLOSED") + " sheet=" + sheet + " by=" + user + " period=" + name
                 + " total=" + total.toPlainString() + (auto ? " auto=yes" : ""));
     }
@@ -758,7 +760,7 @@ public final class PeriodController {
 
     /**
      * POST /api/sheets/{id}/periods/{periodId}/reopen — reopen a closed period, by a steward only
-     * (anyone else is refused with 403). Its fixed due-total is dropped, so it is live again. A
+     * (anyone else is refused with 403). Its fixed due-total and pool cuts are dropped, so it is live again. A
      * soft-closed period is reopened the same way. Reopening a period neither closed nor soft-closed
      * is refused (409). A refusal writes nothing. Answers
      * every period as it now is.
@@ -802,6 +804,7 @@ public final class PeriodController {
                     ps.setLong(1, periodId);
                     ps.executeUpdate();
                 }
+                PoolController.thawCuts(c, periodId);
                 Audit.record("PERIOD_REOPENED sheet=" + sheet + " by=" + user + " period=" + name);
                 c.commit();
             } catch (RuntimeException | SQLException e) {

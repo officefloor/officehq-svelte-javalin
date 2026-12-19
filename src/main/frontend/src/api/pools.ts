@@ -61,8 +61,9 @@ export interface Pool {
    *  of the sheet's own. */
   crewId: number | null;
   /** Each member's cut history, by history key (see historyKey) and then period name: for every
-   *  period whose to-date is on or before the sheet's today, in from-date order, the member's cut
-   *  as it stood at the end of that period; null when there was none. */
+   *  closed or soft-closed period, the cut fixed when it was closed; for every other period whose
+   *  to-date is on or before the sheet's today, the cut as it stood at the end of that period (in
+   *  from-date order); null when there was none. */
   history?: Record<string, Record<string, string | null>> | null;
 }
 
