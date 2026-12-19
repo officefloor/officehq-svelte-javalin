@@ -1,0 +1,64 @@
+{
+  "checkpoint": 149,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp149_period-claim-cap",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A period may cap the number of open claims per person (a whole number on the period form, blank\nfor none; PERIOD_ADDED gains cap=<n> at the end when given). Opening a claim that belongs to the\nperiod, alone or by the bulk button, is refused with an error on the claim when the person already\nhas that many OPEN or PENDING claims in it.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA period may cap the number of open claims per person (a whole number on the period form, blank\nfor none; PERIOD_ADDED gains cap=<n> at the end when given). Opening a claim that belongs to the\nperiod, alone or by the bulk button, is refused with an error on the claim when the person already\nhas that many OPEN or PENDING claims in it.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "582e804fa4ecc9ac40e77df2d1271fcb7a617e54",
+  "reset_sha": "",
+  "preagent_sha": "03bc89f2acf3f68b8576f5bb69d7afbd4b5e21b2",
+  "prev_sha": "03bc89f2acf3f68b8576f5bb69d7afbd4b5e21b2",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.7796395999999998,
+    "input_tokens": 34,
+    "output_tokens": 9007,
+    "cache_read_tokens": 763378,
+    "cache_creation_tokens": 55836,
+    "num_turns": 18,
+    "duration_ms": 227258,
+    "duration_api_ms": 105721,
+    "model": "claude-opus-5-5",
+    "session_id": "bd6c6436-51c4-4676-a007-66cb40c3e2f8",
+    "stop_reason": "success",
+    "result_text": "I've added the per-person open-claim cap to periods, and all 4 tests in the acceptance spec pass under `bin/e2e`.\n\nHowever, none of the tests actually hits the new refusal. In the main test Ada reaches only 2 open claims in P1, which equals the cap. The one bulk refusal it checks is a claim that was already OPEN. So the tests confirm the cap is stored, shown and audited, but the \"refuse when at the cap\" path hasn't been run.\n\n**What changed**\n- **Stored data:** a new migration, `V84__period_claim_cap.sql`, adds an optional `claim_cap` to periods. Cloning a sheet copies the cap along with its periods.\n- **Adding a period** (`PeriodController.add`): the cap is optional. If given it must be a whole number of at least 1, otherwise the period is refused, so `0` is refused as the spec expects. When a cap is given, the `PERIOD_ADDED` audit line ends with `cap=<n>`. Periods made by the generate buttons have no cap.\n- **Refusing an open:** `PeriodController.requireUnderCap` is called from the shared code that opens one claim or a bulk selection, so both are covered. A claim's period is the one containing its due-by date, the same rule the rest of the app already uses. If that period has a cap and the person already has that many OPEN or PENDING claims due in it, the open is refused and nothing is written. It locks the person's row first, so two users opening claims for the same person at the same time can't both get past the cap.\n- **Front end:**\n  - The period form has a new `period-form-cap` field.\n  - Each period row shows its cap in `period-cap`, blank when there is none.\n  - The form rejects an invalid cap before sending it.\n  - A refused open shows a message about the cap on the claim's error element.\n\nThe claim error relies on the server's generic \"conflict\" status (409). In the browser, that message only appears when the person tries to open a claim the screen shows as DRAFT. Other conflicts keep the existing \"status does not allow it\" message.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.7796395999999998,
+        "num_turns": 18,
+        "duration_ms": 227258,
+        "duration_api_ms": 105721,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp149.agent.jsonl",
+  "agent_diff_file": "cp149.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
