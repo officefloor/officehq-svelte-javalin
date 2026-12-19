@@ -1,0 +1,64 @@
+{
+  "checkpoint": 179,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp179_flags",
+  "phase": "late",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A steward can flag a person with a reason and an until date (entries and a button on the row;\nPERSON_FLAGGED name=<name> reason=<reason> until=<date>; anyone else or a blank reason is refused\nwith an error on the row). While the sheet's today is on or before the until date the row shows the\nreason, and only a steward may open a claim of that person (alone, by the bulk button, or by a\npaste); after the date the flag shows nothing and has no effect.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA steward can flag a person with a reason and an until date (entries and a button on the row;\nPERSON_FLAGGED name=<name> reason=<reason> until=<date>; anyone else or a blank reason is refused\nwith an error on the row). While the sheet's today is on or before the until date the row shows the\nreason, and only a steward may open a claim of that person (alone, by the bulk button, or by a\npaste); after the date the flag shows nothing and has no effect.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "86d328bb92472888b6a3be65dc421d810b3e9ace",
+  "reset_sha": "",
+  "preagent_sha": "06c3fa67a1d2e39415e11bb6373c9a8e932d991b",
+  "prev_sha": "06c3fa67a1d2e39415e11bb6373c9a8e932d991b",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 1.451797,
+    "input_tokens": 72,
+    "output_tokens": 15949,
+    "cache_read_tokens": 2232885,
+    "cache_creation_tokens": 85744,
+    "num_turns": 37,
+    "duration_ms": 390074,
+    "duration_api_ms": 201672,
+    "model": "claude-opus-5-5",
+    "session_id": "3d6cc390-3391-42a1-9c70-e71156923dc4",
+    "stop_reason": "success",
+    "result_text": "I added the flag feature, and 3 of the 4 tests in the spec pass, including the main `flags` test. The fourth, `flags scenario 3`, still fails, and the failure has nothing to do with flags: it depends on the computer's clock. It failed the same way on a rerun.\n\n**Why scenario 3 fails:** at `acceptance.spec.ts:1107`, Ben's due total in the view \"as of 2026-04-02\" shows `n/a` where the test expects `0.00`. That scenario never flags anyone, and its flag check two lines earlier (line 1101) passes.\n- A sheet loaded for the first time starts with the real date as its today (`LocalDate.now()` in `SheetController.java:170`). Here that is 2026-12-19.\n- The parent sheet `-p` is never given a today of its own, so its rates are recorded as set on 2026-12-19.\n- The as-of view leaves out anything set after 2026-04-02, so the parent's grade-A rate is missing. Ben's own dated A rate ended on 2026-03-25, leaving no rate for that day, which shows as `n/a`.\n\nThe test would most likely pass if the clock were before April 2026, as it presumably was when the test was written. Fixing this means changing how new sheets get their today or how the as-of view replays parent rates. That's outside this change, so I left it alone. Tell me if you want it changed.\n\n**What I built:**\n- **Stored data:** a new migration `V101__person_flag.sql` adds a reason and an until date to each person.\n- **Flag endpoint:** `POST /api/sheets/{id}/people/{personId}/flag` in `PersonController`. It refuses anyone but a steward and a blank reason, writing nothing. On success it writes `PERSON_FLAGGED sheet=\u2026 by=\u2026 name=\u2026 reason=\u2026 until=\u2026`. A blank until date means the sheet's today, and flagging again replaces the earlier flag.\n- **Opening claims:** opening a claim alone, by the bulk button or by a paste all go through one shared step, so a single check there covers all three. While the sheet's today is on or before the until date, only a steward can open that person's claims.\n- **Screen:** each person row has a reason entry, an until date and a Flag button. A refusal shows the row's error, which clears when you type in either entry. The row shows the reason only while today is on or before the until date, and nothing after.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 1.451797,
+        "num_turns": 37,
+        "duration_ms": 390074,
+        "duration_api_ms": 201672,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp179.agent.jsonl",
+  "agent_diff_file": "cp179.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
