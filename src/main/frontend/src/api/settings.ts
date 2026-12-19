@@ -71,6 +71,8 @@ export interface Settings {
   /** The id of the parent sheet, or null for none: a grade with no rate of its own in force on a date
    *  takes the parent's, then the parent's parent's, up to three levels up. Not dated. */
   parent: string | null;
+  /** The month, 1 to 12, the sheet's fiscal year starts on the first of (1 unless set). Not dated. */
+  fiscalStartMonth: number;
   /** The grades' grace days in force on the sheet's today, by grade; a grade left out has none. A
    *  claim whose person's grade on its date has a grace in force on its date is overdue only once
    *  its due-by plus them is past. Dated. */
@@ -137,6 +139,8 @@ export interface SettingsChange {
   pot?: string;
   /** A sheet id; blank: none. Not dated. */
   parent?: string;
+  /** A month, 1 to 12; blank: 1. Not dated. */
+  fiscalStartMonth?: string;
   /** A grade's grace days; blank: none. */
   gradeGrace?: Partial<Record<Grade, string>>;
   gradeGraceFrom?: Partial<Record<Grade, string>>;

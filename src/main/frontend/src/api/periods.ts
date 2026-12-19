@@ -52,6 +52,13 @@ export function generatePeriods(sheet: string, input: { from: string; to: string
   return postJson<{ made: number; periods: Period[] }>(`${base(sheet)}/generate`, input);
 }
 
+/** Generate the twelve monthly periods of fiscal year FY<year> (from the sheet's fiscal year start
+ *  month of that year), exactly as a generate does. Answers how many were made and every period as
+ *  it now is. Refused (400) when the year is not yyyy. */
+export function generateFiscalYear(sheet: string, year: string): Promise<{ made: number; periods: Period[] }> {
+  return postJson<{ made: number; periods: Period[] }>(`${base(sheet)}/generate-fy`, { year });
+}
+
 /** Close a period, fixing its due-total; answers every period as it now is. Refused (409) when it
  *  is already closed. */
 export function closePeriod(sheet: string, id: number): Promise<Period[]> {

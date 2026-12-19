@@ -4,6 +4,7 @@
   import { late } from '../state/late.svelte';
   import { cap } from '../state/cap.svelte';
   import { parentSheet } from '../state/parent.svelte';
+  import { fiscal } from '../state/fiscal.svelte';
   import { cents } from '../api/claims';
   import { DATE, PCT } from '../api/rates';
   import { GRADES, type Grade } from '../api/people';
@@ -12,7 +13,7 @@
   const sheet = session.sheet;
   parentSheet.id = null; // until this sheet's settings are read
 
-  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, floorDated: [], latePctDated: [], proofThreshold: null, noteThreshold: null, permissions: {}, graceDays: null, entryDate: null, gradeGrace: {}, gradeProofThreshold: {}, pot: null, parent: null });
+  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, floorDated: [], latePctDated: [], proofThreshold: null, noteThreshold: null, permissions: {}, graceDays: null, entryDate: null, gradeGrace: {}, gradeProofThreshold: {}, pot: null, parent: null, fiscalStartMonth: 1 });
 
   /** The settings that are dated, by the key of their fields; each is saved from its from-date. */
   type DatedKey = 'clerk-limit' | 'floor' | 'terms' | 'terms-A' | 'terms-B' | 'terms-C' | 'grace-A' | 'grace-B' | 'grace-C' | 'late-pct' | 'cap' | 'proof-threshold' | 'proof-threshold-A' | 'proof-threshold-B' | 'proof-threshold-C' | 'note-threshold';
@@ -57,6 +58,8 @@
   let potTyped = $state(false);
   let parentValue = $state('');
   let parentTyped = $state(false);
+  let fiscalStartValue = $state('');
+  let fiscalStartTyped = $state(false);
   let settingsError = $state('');
   let savingSettings = $state(false);
 
@@ -111,6 +114,9 @@
     parentValue = s.parent ?? '';
     parentTyped = false;
     parentSheet.id = s.parent;
+    fiscal.startMonth = s.fiscalStartMonth;
+    fiscalStartValue = String(s.fiscalStartMonth);
+    fiscalStartTyped = false;
     fromValue = { ...NO_FROM };
   }
 
@@ -189,6 +195,7 @@
     if (entryDateTyped) change.entryDate = entryDateValue.trim();
     if (potTyped) change.pot = potValue.trim();
     if (parentTyped) change.parent = parentValue.trim();
+    if (fiscalStartTyped) change.fiscalStartMonth = fiscalStartValue.trim();
     const typedPerms = PERM_ACTIONS.filter((a) => permTyped[a]);
     if (typedPerms.length > 0) {
       change.permissions = Object.fromEntries(typedPerms.map((a) => [a, permValue[a].trim()]));
@@ -274,6 +281,10 @@
     }
     if (change.pot && !LIMIT.test(change.pot)) {
       settingsError = 'Type the pot as an amount of 0.00 or more, with up to two decimals, or leave it blank for none.';
+      return;
+    }
+    if (change.fiscalStartMonth && !(/^\d{1,2}$/.test(change.fiscalStartMonth) && Number(change.fiscalStartMonth) >= 1 && Number(change.fiscalStartMonth) <= 12)) {
+      settingsError = 'Type the fiscal year start month as a month, 1 to 12, or leave it blank for 1.';
       return;
     }
     if (change.parent && change.parent === sheet) {
@@ -447,6 +458,11 @@
     <label>
       Parent sheet: a grade with no rate in force on a date here takes the parent's, up to three levels up (blank: none)
       <input data-testid="setting-parent" bind:value={parentValue} onfocus={() => (parentTyped = true)} oninput={() => (parentTyped = true)} />
+    </label>
+    <p>Fiscal year start month in force: <span data-testid="setting-fiscal-start-month-current">{settings.fiscalStartMonth}</span></p>
+    <label>
+      Fiscal year start month: a fiscal year starts on the first of it, and is named FY&lt;yyyy&gt; by the year it starts in (blank: 1)
+      <input data-testid="setting-fiscal-start-month" inputmode="numeric" bind:value={fiscalStartValue} onfocus={() => (fiscalStartTyped = true)} oninput={() => (fiscalStartTyped = true)} />
     </label>
     <fieldset>
       <legend>Permissions: the roles that may take each action, comma separated (blank: the standing rule)</legend>

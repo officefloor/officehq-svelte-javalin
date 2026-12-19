@@ -154,43 +154,80 @@ public final class PeriodController {
             if (to.isBefore(from)) {
                 throw new BadRequestResponse("the to-date must be on or after the from-date");
             }
-            int made = 0;
-            c.setAutoCommit(false);
-            try {
-                // Lock the sheet's row, as an add does, so the overlap checks hold.
-                try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
-                    ps.setString(1, sheet);
-                    ps.executeQuery().close();
-                }
-                java.time.YearMonth last = java.time.YearMonth.from(to);
-                for (java.time.YearMonth m = java.time.YearMonth.from(from); !m.isAfter(last); m = m.plusMonths(1)) {
-                    String name = String.format("%04d-%02d", m.getYear(), m.getMonthValue());
-                    LocalDate first = m.atDay(1);
-                    LocalDate end = m.atEndOfMonth();
-                    if (nameTaken(c, sheet, name) || overlaps(c, sheet, first, end)) {
-                        continue;
-                    }
-                    try (PreparedStatement ps = c.prepareStatement(
-                            "INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)")) {
-                        ps.setString(1, sheet);
-                        ps.setString(2, name);
-                        ps.setDate(3, Date.valueOf(first));
-                        ps.setDate(4, Date.valueOf(end));
-                        ps.executeUpdate();
-                    }
-                    Audit.record("PERIOD_ADDED sheet=" + sheet + " by=" + user + " period=" + name
-                            + " from=" + first + " to=" + end);
-                    made++;
-                }
-                c.commit();
-            } catch (RuntimeException | SQLException e) {
-                c.rollback();
-                throw e;
-            } finally {
-                c.setAutoCommit(true);
-            }
+            int made = generateMonths(c, sheet, user, java.time.YearMonth.from(from), java.time.YearMonth.from(to));
             ctx.json(new Generated(made, periods(c, sheet)));
         }
+    }
+
+    /** The request body of a fiscal year generate: the fiscal year's yyyy. */
+    public record GenerateFyBody(String year) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/periods/generate-fy — make the twelve monthly periods of fiscal year
+     * FY&lt;yyyy&gt; (from the sheet's fiscal year start month of that year), exactly as a generate does.
+     * A year that is not four digits is refused (400) and writes nothing.
+     */
+    public static void generateFy(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = SheetController.sheetId(ctx);
+        GenerateFyBody body = ctx.bodyAsClass(GenerateFyBody.class);
+        String raw = body == null || body.year() == null ? "" : body.year().trim();
+        if (!raw.matches("[0-9]{4}") || Integer.parseInt(raw) < 1) {
+            throw new BadRequestResponse("the fiscal year must be a year, yyyy");
+        }
+        try (Connection c = Database.dataSource().getConnection()) {
+            SheetController.today(c, sheet); // refuses a sheet that was never loaded
+            java.time.YearMonth first = java.time.YearMonth.of(Integer.parseInt(raw),
+                    SettingsController.fiscalStartMonth(c, sheet));
+            int made = generateMonths(c, sheet, user, first, first.plusMonths(11));
+            ctx.json(new Generated(made, periods(c, sheet)));
+        }
+    }
+
+    /**
+     * Makes one period per calendar month from the first month to the last, each from the first to the
+     * last day of its month and named yyyy-mm, each audited as PERIOD_ADDED; a month whose name is
+     * already a period, or whose days overlap a period on the sheet, is left out. In one transaction;
+     * answers how many were made.
+     */
+    private static int generateMonths(Connection c, String sheet, String user, java.time.YearMonth start,
+            java.time.YearMonth last) throws SQLException {
+        int made = 0;
+        c.setAutoCommit(false);
+        try {
+            // Lock the sheet's row, as an add does, so the overlap checks hold.
+            try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
+                ps.setString(1, sheet);
+                ps.executeQuery().close();
+            }
+            for (java.time.YearMonth m = start; !m.isAfter(last); m = m.plusMonths(1)) {
+                String name = String.format("%04d-%02d", m.getYear(), m.getMonthValue());
+                LocalDate first = m.atDay(1);
+                LocalDate end = m.atEndOfMonth();
+                if (nameTaken(c, sheet, name) || overlaps(c, sheet, first, end)) {
+                    continue;
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO period (sheet_id, name, from_date, to_date) VALUES (?, ?, ?, ?)")) {
+                    ps.setString(1, sheet);
+                    ps.setString(2, name);
+                    ps.setDate(3, Date.valueOf(first));
+                    ps.setDate(4, Date.valueOf(end));
+                    ps.executeUpdate();
+                }
+                Audit.record("PERIOD_ADDED sheet=" + sheet + " by=" + user + " period=" + name
+                        + " from=" + first + " to=" + end);
+                made++;
+            }
+            c.commit();
+        } catch (RuntimeException | SQLException e) {
+            c.rollback();
+            throw e;
+        } finally {
+            c.setAutoCommit(true);
+        }
+        return made;
     }
 
     private static boolean nameTaken(Connection c, String sheet, String name) throws SQLException {

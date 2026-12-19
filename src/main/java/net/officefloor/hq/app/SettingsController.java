@@ -97,7 +97,8 @@ public final class SettingsController {
             String policyDate, String periodNumberingFrom, Map<String, Integer> gradeTerms, String cap,
             List<DatedValue> floorDated, List<DatedValue> latePctDated, String proofThreshold,
             Map<String, String> permissions, Integer graceDays, String noteThreshold, String entryDate,
-            Map<String, Integer> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent) {
+            Map<String, Integer> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent,
+            int fiscalStartMonth) {
     }
 
     /** The request body of a role set. */
@@ -118,7 +119,7 @@ public final class SettingsController {
             String graceDays, String noteThreshold, String noteThresholdFrom, String entryDate,
             Map<String, String> gradeGrace, Map<String, String> gradeGraceFrom,
             Map<String, String> gradeProofThreshold, Map<String, String> gradeProofThresholdFrom, String pot,
-            String parent) {
+            String parent, String fiscalStartMonth) {
     }
 
     /** GET /api/sheets/{id}/settings — the sheet's roles and clerk limit. */
@@ -172,7 +173,7 @@ public final class SettingsController {
         String sheet = SheetController.sheetId(ctx);
         SettingsBody body = ctx.bodyAsClass(SettingsBody.class);
         if (body == null) {
-            body = new SettingsBody(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+            body = new SettingsBody(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
         }
         // The dated settings to record, in the order they are audited: key, value as stored, typed from-date.
         List<String[]> dated = new ArrayList<>();
@@ -274,6 +275,15 @@ public final class SettingsController {
             }
             graceDays = Integer.parseInt(body.graceDays().trim());
         }
+        boolean setFiscalStart = body.fiscalStartMonth() != null;
+        int fiscalStart = 1;
+        if (setFiscalStart && !body.fiscalStartMonth().trim().isEmpty()) {
+            String raw = body.fiscalStartMonth().trim();
+            if (!raw.matches("[0-9]{1,2}") || Integer.parseInt(raw) < 1 || Integer.parseInt(raw) > 12) {
+                throw new BadRequestResponse("the fiscal year start month must be a month, 1 to 12, or blank for 1");
+            }
+            fiscalStart = Integer.parseInt(raw);
+        }
         boolean setEntryDate = body.entryDate() != null;
         boolean setPot = body.pot() != null;
         BigDecimal pot = setPot ? amount(body.pot(), null, "pot") : null;
@@ -293,12 +303,12 @@ public final class SettingsController {
             synchronized (PARENT_LOCK) {
                 saveWith(ctx, user, sheet, body, dated, datedAfter, perms, setPolicyDate, policyDate,
                         setNumberingFrom, numberingFrom, setGraceDays, graceDays, setEntryDate, entryDate,
-                        setPot, pot, setParent, parent);
+                        setPot, pot, setParent, parent, setFiscalStart, fiscalStart);
             }
         } else {
             saveWith(ctx, user, sheet, body, dated, datedAfter, perms, setPolicyDate, policyDate,
                     setNumberingFrom, numberingFrom, setGraceDays, graceDays, setEntryDate, entryDate,
-                    setPot, pot, false, parent);
+                    setPot, pot, false, parent, setFiscalStart, fiscalStart);
         }
     }
 
@@ -307,7 +317,7 @@ public final class SettingsController {
             List<String[]> datedAfter, Map<String, String> perms, boolean setPolicyDate, LocalDate policyDate,
             boolean setNumberingFrom, LocalDate numberingFrom, boolean setGraceDays, Integer graceDays,
             boolean setEntryDate, LocalDate entryDate, boolean setPot, BigDecimal pot, boolean setParent,
-            String parent) throws SQLException {
+            String parent, boolean setFiscalStart, int fiscalStart) throws SQLException {
         try (Connection c = Database.dataSource().getConnection()) {
             LocalDate today = SheetController.today(c, sheet); // refuses a sheet that was never loaded
             if (setParent && !parent.isEmpty()) {
@@ -414,6 +424,17 @@ public final class SettingsController {
                         }
                     }
                     Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=parent value=" + parent);
+                }
+                if (setFiscalStart) {
+                    try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET fiscal_start_month = ? WHERE id = ?")) {
+                        ps.setInt(1, fiscalStart);
+                        ps.setString(2, sheet);
+                        if (ps.executeUpdate() == 0) {
+                            throw new NotFoundResponse("no such sheet");
+                        }
+                    }
+                    Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=fiscal-start-month value="
+                            + fiscalStart);
                 }
                 c.commit();
             } catch (RuntimeException | SQLException e) {
@@ -640,6 +661,16 @@ public final class SettingsController {
                 }
                 BigDecimal v = rs.getBigDecimal(1);
                 return v == null ? null : v.setScale(2);
+            }
+        }
+    }
+
+    /** The sheet's fiscal year start month, 1 to 12 (1 unless set). */
+    static int fiscalStartMonth(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT fiscal_start_month FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getInt(1) : 1;
             }
         }
     }
@@ -898,6 +929,7 @@ public final class SettingsController {
                 proofThreshold == null ? null : proofThreshold.toPlainString(), permissions(c, sheet),
                 graceDays(c, sheet), noteThreshold == null ? null : noteThreshold.toPlainString(),
                 entryDate == null ? null : entryDate.toString(), gradeGrace(c, sheet, today),
-                gradeProofThreshold(c, sheet, today), pot == null ? null : pot.toPlainString(), parent(c, sheet));
+                gradeProofThreshold(c, sheet, today), pot == null ? null : pot.toPlainString(), parent(c, sheet),
+                fiscalStartMonth(c, sheet));
     }
 }

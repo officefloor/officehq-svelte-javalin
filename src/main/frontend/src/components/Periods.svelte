@@ -7,7 +7,8 @@
   import type { Person } from '../api/people';
   import type { Rates } from '../api/rates';
   import { DATE } from '../api/rates';
-  import { addPeriod, generatePeriods, closePeriod, softClosePeriod, reopenPeriod, periodDueCents, type Period } from '../api/periods';
+  import { fiscal, fiscalYear } from '../state/fiscal.svelte';
+  import { addPeriod, generatePeriods, generateFiscalYear, closePeriod, softClosePeriod, reopenPeriod, periodDueCents, type Period } from '../api/periods';
 
   // What a claim's late charge is worked out from.
   let lateTerms = $derived({ today: session.today, pct: late.pct, policyDate: late.policyDate });
@@ -112,6 +113,29 @@
     }
   }
 
+  let genYear = $state('');
+
+  async function generateFy(): Promise<void> {
+    if (generating) return;
+    genError = '';
+    generated = null;
+    const year = genYear.trim();
+    if (!/^\d{4}$/.test(year) || Number(year) < 1) {
+      genError = 'Type the fiscal year as a year, YYYY.';
+      return;
+    }
+    generating = true;
+    try {
+      const result = await generateFiscalYear(session.sheet, year);
+      onchange(result.periods);
+      generated = result.made;
+    } catch {
+      genError = 'Could not generate the fiscal year.';
+    } finally {
+      generating = false;
+    }
+  }
+
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (saving) return; // a second submit before the first has answered stores nothing more
@@ -154,6 +178,7 @@
           <span data-testid="period-name">{p.name}</span>
           <span data-testid="period-from">{p.from}</span> to <span data-testid="period-to">{p.to}</span>
           <span>due <span data-testid="period-due-total">{money(periodDueCents(p, people, rates, floor.dated, lateTerms))}</span></span>
+          <span data-testid="period-fy">{fiscalYear(p.from, fiscal.startMonth)}</span>
           <span>closed <span data-testid="period-closed">{p.closed ? 'yes' : p.softClosed ? 'soft' : 'no'}</span></span>
           <button type="button" data-testid="period-close" onclick={() => close(p)}>Close</button>
           <button type="button" data-testid="period-soft-close" onclick={() => softClose(p)}>Soft-close</button>
@@ -191,6 +216,12 @@
       <input type="date" data-testid="period-generate-to" bind:value={genTo} />
     </label>
     <button type="submit" data-testid="period-generate" disabled={generating}>Generate monthly periods</button>
+    <label>
+      Fiscal year (YYYY)
+      <input data-testid="period-generate-fy-year" inputmode="numeric" placeholder="YYYY" bind:value={genYear}
+        onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); generateFy(); } }} />
+    </label>
+    <button type="button" data-testid="period-generate-fy" disabled={generating} onclick={generateFy}>Generate fiscal year</button>
     {#if generated !== null}<span>made <span data-testid="period-generated">{generated}</span></span>{/if}
     {#if genError}<p data-testid="period-generate-error" role="alert">{genError}</p>{/if}
   </form>
