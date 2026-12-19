@@ -17,6 +17,7 @@
   let amount = $state('');
   let start = $state('');
   let every = $state('');
+  let day = $state('');
   let end = $state('');
   let error = $state('');
   let saving = $state(false);
@@ -25,7 +26,7 @@
     event.preventDefault();
     if (saving) return;
     error = '';
-    const input = { amount: amount.trim(), start: start.trim(), every: every.trim(), end: end.trim() };
+    const input = { amount: amount.trim(), start: start.trim(), every: every.trim(), day: day.trim(), end: end.trim() };
     if (!AMOUNT.test(input.amount)) {
       error = 'The amount must be a number of 0.00 or more, with up to two decimals.';
       return;
@@ -34,7 +35,16 @@
       error = 'Type a start and an end date (YYYY-MM-DD).';
       return;
     }
-    if (!/^\d+$/.test(input.every) || Number(input.every) < 1) {
+    if (input.day !== '') {
+      if (input.every !== '') {
+        error = 'A plan runs either every N days or on a day of the month, not both.';
+        return;
+      }
+      if (!/^\d{1,2}$/.test(input.day) || Number(input.day) < 1 || Number(input.day) > 31) {
+        error = 'The day of the month must be a whole number from 1 to 31.';
+        return;
+      }
+    } else if (!/^\d+$/.test(input.every) || Number(input.every) < 1) {
       error = 'Every must be a whole number of days, at least 1.';
       return;
     }
@@ -48,6 +58,7 @@
       amount = '';
       start = '';
       every = '';
+      day = '';
       end = '';
     } catch {
       error = 'Could not add this plan.';
@@ -63,7 +74,11 @@
       <li data-testid="plan-row-{pl.id}">
         Plan <span data-testid="plan-amount-shown">{pl.amount}</span>
         from <span data-testid="plan-start">{pl.start}</span>
-        every <span data-testid="plan-every">{pl.every}</span> days
+        {#if pl.day !== null}
+          monthly on day <span data-testid="plan-day">{pl.day}</span>
+        {:else}
+          every <span data-testid="plan-every">{pl.every}</span> days
+        {/if}
         to <span data-testid="plan-end">{pl.end}</span>,
         made <span data-testid="plan-generated">{pl.generated}</span>
       </li>
@@ -81,6 +96,10 @@
     <label>
       Every (days)
       <input data-testid="plan-form-every" inputmode="numeric" bind:value={every} />
+    </label>
+    <label>
+      Or monthly on day
+      <input data-testid="plan-form-day" inputmode="numeric" bind:value={day} />
     </label>
     <label>
       End

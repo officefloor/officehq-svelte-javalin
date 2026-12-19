@@ -1,13 +1,14 @@
 import { getJson, postJson } from './http';
 
-/** A person's plan: an amount (two decimals), a start date, every N days and an end date; generated
- *  is how many claims it has made so far. */
+/** A person's plan: an amount (two decimals), a start date, every N days or monthly on a day of the
+ *  month (1 to 31; the other is null), and an end date; generated is how many claims it has made so far. */
 export interface Plan {
   id: number;
   personId: number;
   amount: string;
   start: string;
-  every: number;
+  every: number | null;
+  day: number | null;
   end: string;
   generated: number;
 }
@@ -16,6 +17,7 @@ export interface PlanInput {
   amount: string;
   start: string;
   every: string;
+  day: string;
   end: string;
 }
 
