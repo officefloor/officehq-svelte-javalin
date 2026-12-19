@@ -1,0 +1,201 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index c40e2775..4f7e6e3d 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -998,6 +998,16 @@
+     }
+   }
+ 
++  /** A plan's change may have edited its DRAFT claims: the people are re-read with the plans. */
++  async function plansChanged(ps: Plan[]): Promise<void> {
++    plans = ps;
++    try {
++      people = await listPeople(sheet);
++    } catch {
++      loadError = 'Could not load the people on this sheet.';
++    }
++  }
++
+   async function load(): Promise<void> {
+     try {
+       let settings: Settings;
+@@ -1516,7 +1526,7 @@
+           <button type="button" data-testid="person-transfer" onclick={() => transfer(p)}>Transfer</button>
+           <button type="button" data-testid="person-transfer-undo" onclick={() => transferUndo(p)}>Undo transfer</button>
+           {#if rowError?.id === p.id}<p data-testid="person-error" role="alert">{rowError.message}</p>{/if}
+-          <Plans personId={p.id} plans={plans.filter((pl) => pl.personId === p.id)} onchange={(ps) => (plans = ps)} />
++          <Plans personId={p.id} plans={plans.filter((pl) => pl.personId === p.id)} onchange={plansChanged} />
+           <Claims personId={p.id} claims={p.claims} rates={rates} {periods} grades={p.grades} {people} {reviewSla}
+             onchange={(claims) => setClaims(p.id, claims)} onreassign={replacePeople} />
+         </li>
+diff --git a/src/main/java/net/officefloor/hq/app/ClaimController.java b/src/main/java/net/officefloor/hq/app/ClaimController.java
+index bc8116c5..f2e35918 100644
+--- a/src/main/java/net/officefloor/hq/app/ClaimController.java
++++ b/src/main/java/net/officefloor/hq/app/ClaimController.java
+@@ -176,9 +176,9 @@ public final class ClaimController {
+      * Adds a DRAFT claim of the amount, dated the date, with an empty note and no reference or tags,
+      * to the person, by every rule of the claim form; the audit lines it makes are added to
+      * {@code lines}, to be written once the caller commits. Refused (an {@link HttpResponseException},
+-     * writing nothing) as the claim form would refuse it.
++     * writing nothing) as the claim form would refuse it. Answers the new claim's id.
+      */
+-    static void addDraft(Connection c, String sheet, String user, long personId, BigDecimal amount,
++    static long addDraft(Connection c, String sheet, String user, long personId, BigDecimal amount,
+             LocalDate date, List<String> lines) throws SQLException {
+         ClaimBody body = new ClaimBody(amount.toPlainString(), date.toString(), "", "", "", "");
+         String personName = requirePerson(c, sheet, personId);
+@@ -200,14 +200,69 @@ public final class ClaimController {
+             ps.setBoolean(7, lateEntry);
+             ps.setInt(8, terms);
+             ps.executeUpdate();
++            long id;
+             try (ResultSet keys = ps.getGeneratedKeys()) {
+                 keys.next();
+-                logStatus(c, sheet, user, keys.getLong(1));
++                id = keys.getLong(1);
++                logStatus(c, sheet, user, id);
+             }
++            lines.add(auditLine("CLAIM_ADDED", sheet, user, personName, amount, date, null, ""));
++            if (lateEntry) {
++                lines.add(auditLine("LATE_ENTRY", sheet, user, personName, amount, date, null, ""));
++            }
++            return id;
++        }
++    }
++
++    /**
++     * Changes a claim's amount as the claim form's save would, keeping its date, note, reference and
++     * tags: when it is a DRAFT (on any sheet) whose amount differs, and the form would take it. The
++     * CLAIM_EDITED line is added to {@code lines}, to be written once the caller commits. Answers
++     * whether it was changed; a claim the form would refuse is left as it is.
++     */
++    static boolean editDraftAmount(Connection c, String user, long claimId, BigDecimal amount, List<String> lines)
++            throws SQLException {
++        String sheet;
++        try (PreparedStatement ps = c.prepareStatement("SELECT sheet_id FROM claim WHERE id = ?")) {
++            ps.setLong(1, claimId);
++            try (ResultSet rs = ps.executeQuery()) {
++                if (!rs.next()) {
++                    return false;
++                }
++                sheet = rs.getString(1);
++            }
++        }
++        Claim before = requireClaim(c, sheet, claimId);
++        if (!before.status().equals("DRAFT") || new BigDecimal(before.amount()).compareTo(amount) == 0) {
++            return false;
+         }
+-        lines.add(auditLine("CLAIM_ADDED", sheet, user, personName, amount, date, null, ""));
+-        if (lateEntry) {
+-            lines.add(auditLine("LATE_ENTRY", sheet, user, personName, amount, date, null, ""));
++        try {
++            BigDecimal linesTotal = linesTotal(c, sheet, claimId);
++            if (linesTotal != null && amount.compareTo(linesTotal) != 0) {
++                throw new BadRequestResponse("a claim with lines has their total as its amount");
++            }
++            String personName = requirePerson(c, sheet, before.personId());
++            LocalDate date = LocalDate.parse(before.date());
++            requireNotLockedByOther(c, sheet, claimId, user);
++            PeriodController.requireOpenOn(c, sheet, LocalDate.parse(before.dueBy()));
++            PersonController.requireNotRetiredOn(c, sheet, before.personId(), date);
++            ClaimBody body = new ClaimBody(amount.toPlainString(), before.date(), before.note(),
++                    before.corrects() == null ? "" : before.corrects(), null, null);
++            requireCorrects(c, sheet, before.personId(), amount, body, claimId);
++            try (PreparedStatement ps = c.prepareStatement(
++                    "UPDATE claim SET amount = ?, edited_by = ? WHERE id = ? AND sheet_id = ? AND status = 'DRAFT'")) {
++                ps.setBigDecimal(1, amount);
++                ps.setString(2, user);
++                ps.setLong(3, claimId);
++                ps.setString(4, sheet);
++                if (ps.executeUpdate() == 0) {
++                    return false;
++                }
++            }
++            lines.add(auditLine("CLAIM_EDITED", sheet, user, personName, amount, date, before.number(), ""));
++            return true;
++        } catch (HttpResponseException refused) {
++            return false; // the claim form would refuse it: it keeps its amount
+         }
+     }
+ 
+diff --git a/src/main/java/net/officefloor/hq/app/PlanController.java b/src/main/java/net/officefloor/hq/app/PlanController.java
+index 8e0f9a5a..afbec3a9 100644
+--- a/src/main/java/net/officefloor/hq/app/PlanController.java
++++ b/src/main/java/net/officefloor/hq/app/PlanController.java
+@@ -223,16 +223,18 @@ public final class PlanController {
+                         if (done.contains(d) || skipped(plan, d)) {
+                             continue;
+                         }
++                        long claimId;
+                         try {
+-                            ClaimController.addDraft(c, on, user, personId, amount, d, out);
++                            claimId = ClaimController.addDraft(c, on, user, personId, amount, d, out);
+                         } catch (HttpResponseException refused) {
+                             continue; // the claim form refuses this date: tried again next time
+                         }
+                         try (PreparedStatement ps = c.prepareStatement(
+-                                "INSERT INTO plan_made (sheet_id, plan_id, made_date) VALUES (?, ?, ?)")) {
++                                "INSERT INTO plan_made (sheet_id, plan_id, made_date, claim_id) VALUES (?, ?, ?, ?)")) {
+                             ps.setString(1, sheet);
+                             ps.setLong(2, plan.id());
+                             ps.setDate(3, Date.valueOf(d));
++                            ps.setLong(4, claimId);
+                             ps.executeUpdate();
+                         }
+                         made++;
+@@ -305,7 +307,9 @@ public final class PlanController {
+ 
+     /**
+      * POST /api/sheets/{id}/plans/{planId}/amount — change a plan's amount as of the sheet's today:
+-     * the claims generated from then on take the new amount, those already generated keep theirs.
++     * the claims generated from then on take the new amount, and those already generated that are
++     * still DRAFT are edited to it as the claim form would (CLAIM_EDITED each, after PLAN_CHANGED, in
++     * the order they were made); claims in any other status, or that the form would refuse, keep theirs.
+      * Refused (400), writing nothing, for an amount that is not a number of 0.00 or more with up to
+      * two decimals; (404) for a plan not on the sheet. Answers the sheet's plans.
+      */
+@@ -324,6 +328,7 @@ public final class PlanController {
+                     .orElseThrow(() -> new NotFoundResponse("no such plan"));
+             LocalDate today = SheetController.today(c, sheet);
+             String name = personName(c, sheet, plan.personId());
++            List<String> edited = new ArrayList<>();
+             c.setAutoCommit(false);
+             try {
+                 try (PreparedStatement ps = c.prepareStatement("UPDATE plan SET amount = ? WHERE id = ? AND sheet_id = ?")) {
+@@ -340,6 +345,19 @@ public final class PlanController {
+                     ps.setBigDecimal(4, amount);
+                     ps.executeUpdate();
+                 }
++                List<Long> made = new ArrayList<>();
++                try (PreparedStatement ps = c.prepareStatement(
++                        "SELECT claim_id FROM plan_made WHERE plan_id = ? AND claim_id IS NOT NULL ORDER BY claim_id")) {
++                    ps.setLong(1, planId);
++                    try (ResultSet rs = ps.executeQuery()) {
++                        while (rs.next()) {
++                            made.add(rs.getLong(1));
++                        }
++                    }
++                }
++                for (long claimId : made) {
++                    ClaimController.editDraftAmount(c, user, claimId, amount, edited);
++                }
+                 c.commit();
+             } catch (RuntimeException | SQLException e) {
+                 c.rollback();
+@@ -349,6 +367,7 @@ public final class PlanController {
+             }
+             Audit.record("PLAN_CHANGED sheet=" + sheet + " by=" + user + " name=" + name + " start=" + plan.start()
+                     + " amount=" + amount.toPlainString());
++            edited.forEach(Audit::record);
+             ctx.json(plans(c, sheet));
+         }
+     }
+diff --git a/src/main/resources/db/migration/V120__plan_made_claim.sql b/src/main/resources/db/migration/V120__plan_made_claim.sql
+new file mode 100644
+index 00000000..82d99b3d
+--- /dev/null
++++ b/src/main/resources/db/migration/V120__plan_made_claim.sql
+@@ -0,0 +1,3 @@
++-- The claim a plan date made (null for those made before this was kept): changing the plan's amount
++-- also changes the amount of the claims it made that are still DRAFT.
++ALTER TABLE plan_made ADD COLUMN claim_id BIGINT;
