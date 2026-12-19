@@ -191,6 +191,15 @@ public final class StatementController {
             }
             bound.put(claim.id(), shown);
         }
+        // As on screen (see Rollup#snapshot): the person's parts of claims shared with them, less the
+        // parts of their own claims shared with others, count in their due-total.
+        long[] part = Rollup.shareParts(ClaimController.claimsByPerson(c, sheet), PersonController.gradesByPerson(c, sheet),
+                rates, PersonController.holdsByPerson(c, sheet), PersonController.retiredOn(c, sheet, today), floor, late)
+                .get(personId);
+        if (part != null) {
+            kept = kept || part[2] > 0;
+            total += part[0];
+        }
         // As on screen: n/a when the grade in force today has no rate today, unless a counting claim has a figure.
         BigDecimal dueTotal = !kept && rateOn(ratesFor(rates, grades, today), today) == null
                 ? null

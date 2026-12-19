@@ -6,6 +6,7 @@
   import SheetPicker from '../components/SheetPicker.svelte';
   import SheetToday from '../components/SheetToday.svelte';
   import AsOf from '../components/AsOf.svelte';
+  import Preview from '../components/Preview.svelte';
   import People from '../components/People.svelte';
   import Settings from '../components/Settings.svelte';
   import Delegations from '../components/Delegations.svelte';
@@ -28,7 +29,8 @@
   <SheetPicker />
   {#if session.sheet}
     <AsOf />
-    {#key `${session.sheet}|${session.asOf}`}
+    <Preview />
+    {#key `${session.sheet}|${session.asOf}|${session.preview}`}
       <SheetToday />
       <Settings />
       <Delegations />

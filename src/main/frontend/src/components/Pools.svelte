@@ -1,6 +1,6 @@
 <script lang="ts">
   import { fig } from '../state/locale.svelte';
-  import { session } from '../state/session.svelte';
+  import { session, viewDay } from '../state/session.svelte';
   import { HttpError } from '../api/http';
   import { SHARE, addPool, addPoolMember, allCuts, cutHistory, getPools, memberKey, totalHundredths, type Pool, type PoolMember } from '../api/pools';
   import { holdCovers, type Person } from '../api/people';
@@ -54,17 +54,17 @@
   function held(m: PoolMember): boolean {
     if (m.personId === null) return false;
     const p = people.find((x) => x.id === m.personId);
-    return p ? p.holds.some((h) => holdCovers(h, session.today)) : m.held;
+    return p ? p.holds.some((h) => holdCovers(h, viewDay())) : m.held;
   }
 
   function memberName(m: PoolMember): string {
     return people.find((x) => x.id === m.personId)?.name ?? m.name;
   }
 
-  const poolCuts = $derived(allCuts(pools, { retired, held, today: session.today }));
+  const poolCuts = $derived(allCuts(pools, { retired, held, today: viewDay() }));
 
   function total(p: Pool): number {
-    return totalHundredths(p.members, { retired, held, today: session.today });
+    return totalHundredths(p.members, { retired, held, today: viewDay() });
   }
 
   /** Download the pools as a CSV file: pools in the order added, each one's members in the order

@@ -11,6 +11,10 @@
 //   session.asOf    // the screen's as-of date ('' for none): the sheet is shown as it stood at the end of
 //                   // it, with it as the sheet's today, and every change is refused; belongs to this
 //                   // signed-in user's screen, kept across sheet loads
+//   session.preview // the screen's preview date ('' for none): every figure is shown as if the sheet's today
+//                   // were it, over the sheet's current records; changes still use the sheet's real today
+//                   // (session.today). Belongs to this signed-in user's screen, kept across sheet loads
+//   viewDay()       // the date the screen's figures are worked out on: the preview date, else the sheet's today
 //   session.showRetired // whether retired people are listed; belongs to the screen, kept across sheet loads
 //   session.sortBy  // how the people list is ordered on screen: 'added' (list order), 'name', 'grade' or
 //                   // 'due-total'; belongs to this user's screen only, kept across sheet loads
@@ -20,7 +24,7 @@ import { locale } from './locale.svelte';
 export type SortKey = 'added' | 'name' | 'grade' | 'due-total';
 
 export const session = $state<{ user: string; sheet: string; shownSheet: string; today: string; archived: boolean; lastSettleBatch: number;
-  asOf: string; showRetired: boolean; sortBy: SortKey }>({ user: '', sheet: '', shownSheet: '', today: '', archived: false, lastSettleBatch: 0, asOf: '', showRetired: false, sortBy: 'added' });
+  asOf: string; preview: string; showRetired: boolean; sortBy: SortKey }>({ user: '', sheet: '', shownSheet: '', today: '', archived: false, lastSettleBatch: 0, asOf: '', preview: '', showRetired: false, sortBy: 'added' });
 
 export function signIn(name: string): void {
   session.user = name.trim();
@@ -30,5 +34,11 @@ export function signIn(name: string): void {
   session.archived = false;
   session.lastSettleBatch = 0;
   session.asOf = '';
+  session.preview = '';
   locale.value = 'en'; // until the user's own saved locale is read
+}
+
+/** The date the screen's figures are worked out on: the preview date while one is set, else the sheet's today. */
+export function viewDay(): string {
+  return session.asOf ? session.today : session.preview || session.today; // an as-of view shows its own date
 }

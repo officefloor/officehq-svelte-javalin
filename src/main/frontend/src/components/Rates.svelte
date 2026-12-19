@@ -1,6 +1,6 @@
 <script lang="ts">
   import { fig } from '../state/locale.svelte';
-  import { session } from '../state/session.svelte';
+  import { session, viewDay } from '../state/session.svelte';
   import { GRADES, type Grade, type Person } from '../api/people';
   import { money } from '../api/claims';
   import { DATE, PCT, importRates, rateOn, ratePreviewCents, setRate, type Late, type Rates } from '../api/rates';
@@ -39,7 +39,7 @@
 
   // The calendar: each month of the sheet's today's year, by its first day.
   const months = $derived.by(() => {
-    const year = session.today.slice(0, 4);
+    const year = viewDay().slice(0, 4);
     return Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
   });
 
@@ -121,7 +121,7 @@
   <ul data-testid="rates-list">
     {#each GRADES as g (g)}
       <li>
-        Grade {g}, in force today: <span data-testid="rate-current-{g}">{fig(rateOn(rates, g, session.today) ?? 'n/a')}</span>
+        Grade {g}, in force today: <span data-testid="rate-current-{g}">{fig(rateOn(rates, g, viewDay()) ?? 'n/a')}</span>
         <ul>
           {#each rates.filter((r) => r.grade === g && r.level === 0) as r (r.from)}
             <li data-testid="rate-row-{g}-{r.from ?? 'start'}">

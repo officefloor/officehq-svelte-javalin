@@ -341,6 +341,78 @@ public final class History implements org.h2.api.Trigger {
         }
     }
 
+    /**
+     * A connection that sees the sheet as it stands now (every row it holds, and the rates of the
+     * sheets its grades fall back on, as they stand now) but with a date as the sheet's today: the
+     * app's ordinary queries then read the sheet's current records as if its today were that date.
+     * Read only; the copy is rolled back when it is closed, so nothing is ever kept in {@code ASOF}.
+     */
+    static AsOf preview(String sheet, LocalDate date) throws SQLException {
+        Connection c = Database.dataSource().getConnection();
+        try {
+            c.setAutoCommit(false);
+            for (String table : TABLES) {
+                List<String> cols = COLUMNS.get(table);
+                String where = table.equals(SHEET) ? "id = ?"
+                        : cols.contains("SHEET_ID") ? "sheet_id = ?"
+                        : "period_id IN (SELECT id FROM PUBLIC.period WHERE sheet_id = ?)";
+                copyRows(c, table, where, sheet);
+            }
+            try (PreparedStatement ps = c.prepareStatement("UPDATE " + SCHEMA + ".sheet SET today = ? WHERE id = ?")) {
+                ps.setDate(1, Date.valueOf(date));
+                ps.setString(2, sheet);
+                ps.executeUpdate();
+            }
+            // The sheets whose rates its grades fall back on (see SettingsController.rateChain): each
+            // one's row and its rates as they stand now.
+            List<String> chain = new ArrayList<>();
+            String start = sheet;
+            while (start != null && !chain.contains(start)) {
+                chain.add(start);
+                String at = start;
+                for (int level = 0; level < SettingsController.PARENT_LEVELS; level++) {
+                    String parent = column(c, at, "parent_id");
+                    if (parent == null || parent.equals(start) || chain.contains(parent)) {
+                        break;
+                    }
+                    chain.add(parent);
+                    copySheetNow(c, parent);
+                    at = parent;
+                }
+                start = column(c, start, "cloned_from");
+                if (start != null && !chain.contains(start)) {
+                    copySheetNow(c, start);
+                }
+            }
+            try (Statement st = c.createStatement()) {
+                st.execute("SET SCHEMA " + SCHEMA);
+            }
+            return new AsOf(c);
+        } catch (RuntimeException | SQLException e) {
+            close(c);
+            throw e;
+        }
+    }
+
+    /** Copies the rows of a table matching a condition on the sheet, as they stand now, into the view. */
+    private static void copyRows(Connection c, String table, String where, String sheet) throws SQLException {
+        List<String> cols = COLUMNS.get(table);
+        String list = "\"" + String.join("\", \"", cols) + "\"";
+        try (PreparedStatement ps = c.prepareStatement("INSERT INTO " + SCHEMA + ".\"" + table + "\" (" + list
+                + ") SELECT " + list + " FROM PUBLIC.\"" + table + "\" WHERE " + where)) {
+            ps.setString(1, sheet);
+            ps.executeUpdate();
+        }
+    }
+
+    /** Copies another sheet's row and its rates, as they stand now, into the view. */
+    private static void copySheetNow(Connection c, String other) throws SQLException {
+        copyRows(c, SHEET, "id = ?", other);
+        if (KEYS.containsKey("RATE")) {
+            copyRows(c, "RATE", "sheet_id = ?", other);
+        }
+    }
+
     /** Replays into {@code ASOF} the sheet's rates as they stood at the end of the date. */
     /** A column of a sheet's row in the view; null when the sheet is not there. */
     private static String column(Connection c, String sheet, String column) throws SQLException {
@@ -426,7 +498,15 @@ public final class History implements org.h2.api.Trigger {
      * forgets the view (see {@link #asOf}).
      */
     static Connection view(String sheet, LocalDate date) throws SQLException {
-        AsOf then = asOf(sheet, date);
+        return proxy(asOf(sheet, date));
+    }
+
+    /** The sheet as it stands now with a date as its today (see {@link #preview}), as a plain connection to read through. */
+    static Connection previewView(String sheet, LocalDate date) throws SQLException {
+        return proxy(preview(sheet, date));
+    }
+
+    private static Connection proxy(AsOf then) {
         Connection c = then.connection();
         return (Connection) java.lang.reflect.Proxy.newProxyInstance(Connection.class.getClassLoader(),
                 new Class<?>[] {Connection.class}, (proxy, method, args) -> {

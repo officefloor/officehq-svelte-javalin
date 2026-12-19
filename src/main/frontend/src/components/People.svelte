@@ -3,7 +3,7 @@
   import { fig } from '../state/locale.svelte';
   import { shows } from '../state/columns.svelte';
   import { downloadCsv } from '../lib/csv';
-  import { session } from '../state/session.svelte';
+  import { session, viewDay } from '../state/session.svelte';
   import { HttpError } from '../api/http';
   import { GRADES, addAlias, bulkGrade, bulkRetire, gradeOn, nameWithGrade, isActive, addPatron, addPerson, importPeople, cancelStatement, flagPerson, setPersonApprover, flagShown, holdCovers, holdPerson, liveClaims, claimedClaims, listPeople, mergePerson, movePerson, personTags, transferPerson, undoTransfer, patronShares, shareOf, quickAdd, retirePerson, unretirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
   import { AMOUNT, reviewLate, bulkOpen, bulkReassign, bulkRedate, bulkSettle, bulkVoid, cents, listTags, pasteClaims, claimedCents, money, statusCounts, reviewsAssignedTo, tagList, type BulkOpened, type BulkReassigned, type BulkRedated, type BulkSettled, type BulkVoided, type Claim } from '../api/claims';
@@ -53,18 +53,18 @@
   /** The figures of the sheets below this one, added up, as the store held them when the sheet was loaded. */
   let descendants = $state<DescendantFigures>({ sheets: 0, peopleCount: 0, dueTotal: 0, overdueTotal: 0, treeGradeDue: {}, treeStatusCounts: {}, dueFigures: [], overdueFigures: [], personKeys: [] });
   // What a claim's late charge is worked out from.
-  let lateTerms = $derived({ today: session.today, pct: late.pct, policyDate: late.policyDate, rounding: late.rounding });
-  let claimedTotal = $derived(people.reduce((sum, p) => sum + claimedCents(claimedClaims(p, session.today)), 0));
+  let lateTerms = $derived({ today: viewDay(), pct: late.pct, policyDate: late.policyDate, rounding: late.rounding });
+  let claimedTotal = $derived(people.reduce((sum, p) => sum + claimedCents(claimedClaims(p, viewDay())), 0));
 
   /** The grade a person has in force on the sheet's today: the one their row shows. */
   function gradeToday(p: Person): Grade {
-    return gradeOn(p.grades, session.today) ?? p.grade;
+    return gradeOn(p.grades, viewDay()) ?? p.grade;
   }
 
   /** The sum of a person's counting claims' due figures in cents, before the cap; null (n/a) when
    *  their grade has no rate on the sheet's today and no settled claim keeps a figure. */
   function personDueUncapped(p: Person): number | null {
-    const own = personDueCents(liveClaims(p, session.today), rates, p.grades, floor.dated, lateTerms);
+    const own = personDueCents(liveClaims(p, viewDay()), rates, p.grades, floor.dated, lateTerms);
     const part = shareParts.get(p.id);
     if (!part) return own;
     if (own === null) return part.held > 0 ? part.due : null;
@@ -74,7 +74,7 @@
   // What the claims shared on the sheet move, per person id: each holder's part of a claim's due,
   // taken off the claim's own person (see sharePartsCents).
   let shareParts = $derived(sharePartsCents(
-    people.map((p) => ({ id: p.id, grades: p.grades, claims: liveClaims(p, session.today) })),
+    people.map((p) => ({ id: p.id, grades: p.grades, claims: liveClaims(p, viewDay()) })),
     rates, floor.dated, lateTerms));
 
   /** A person's due-total in cents: their figures' sum, at most the sheet's cap less their cut
@@ -95,7 +95,7 @@
 
   /** A person's overdue claims among those that count: how many, and their due-total in cents. */
   function personOverdue(p: Person): { count: number; total: number } {
-    return overdueCents(liveClaims(p, session.today), rates, p.grades, floor.dated, lateTerms);
+    return overdueCents(liveClaims(p, viewDay()), rates, p.grades, floor.dated, lateTerms);
   }
 
   /** The sum of figures, leaving out the single highest and single lowest when there are three or more. */
@@ -111,12 +111,12 @@
 
   /** A person's settled figures toward their score, in cents (see scoreSettledCents). */
   function personScoreSettled(p: Person): number {
-    return scoreSettledCents(liveClaims(p, session.today), rates, p.grades, floor.dated, lateTerms);
+    return scoreSettledCents(liveClaims(p, viewDay()), rates, p.grades, floor.dated, lateTerms);
   }
 
   /** A person's settled-total and open-total in cents (see settledOpenCents). */
   function personSettledOpen(p: Person): { settled: number; open: number } {
-    const own = settledOpenCents(liveClaims(p, session.today), rates, p.grades, floor.dated, lateTerms);
+    const own = settledOpenCents(liveClaims(p, viewDay()), rates, p.grades, floor.dated, lateTerms);
     const part = shareParts.get(p.id);
     return part ? { settled: own.settled + part.settled, open: own.open + part.open } : own;
   }
@@ -129,7 +129,7 @@
 
   /** A person's OPEN and PENDING claims' due figures in cents by age (see agedCents). */
   function personAged(p: Person): { upTo30: number; upTo60: number; over60: number } {
-    return agedCents(liveClaims(p, session.today), rates, p.grades, floor.dated, lateTerms);
+    return agedCents(liveClaims(p, viewDay()), rates, p.grades, floor.dated, lateTerms);
   }
 
   // The sheet's age buckets: everyone's buckets added up, not trimmed.
@@ -173,7 +173,7 @@
       tag,
       due: people.reduce((sum, p) => {
         const own = personTags(p).includes(tag);
-        const s = settledOpenCents(liveClaims(p, session.today).filter((c) => own || tagList(c).includes(tag)),
+        const s = settledOpenCents(liveClaims(p, viewDay()).filter((c) => own || tagList(c).includes(tag)),
           rates, p.grades, floor.dated, lateTerms);
         return sum + s.settled + s.open;
       }, 0),
@@ -188,7 +188,7 @@
     return [...all].sort().map((month) => ({
       month,
       due: people.reduce((sum, p) => {
-        const s = settledOpenCents(liveClaims(p, session.today).filter((c) => c.date.slice(0, 7) === month),
+        const s = settledOpenCents(liveClaims(p, viewDay()).filter((c) => c.date.slice(0, 7) === month),
           rates, p.grades, floor.dated, lateTerms);
         return sum + s.settled + s.open;
       }, 0),
@@ -243,9 +243,9 @@
   function poolMemberHeld(m: PoolMember): boolean {
     if (m.personId === null) return false;
     const p = people.find((x) => x.id === m.personId);
-    return p ? p.holds.some((h) => holdCovers(h, session.today)) : m.held;
+    return p ? p.holds.some((h) => holdCovers(h, viewDay())) : m.held;
   }
-  let cutTotals = $derived(personCutTotals(pools, { retired: poolMemberRetired, held: poolMemberHeld, today: session.today }));
+  let cutTotals = $derived(personCutTotals(pools, { retired: poolMemberRetired, held: poolMemberHeld, today: viewDay() }));
   let cutTotal = $derived(people.reduce((sum, p) => sum + (cutTotals.get(p.id) ?? 0), 0));
 
   /** A person's patrons as <name> <share>, sorted by name, comma and space separated. */
@@ -254,7 +254,7 @@
       .map(({ id, share }) => {
         const patron = people.find((x) => x.id === id);
         return patron === undefined ? undefined
-          : { name: patron.name, text: `${nameWithGrade(patron, session.today)} ${money(share)}` };
+          : { name: patron.name, text: `${nameWithGrade(patron, viewDay())} ${money(share)}` };
       })
       .filter((n): n is { name: string; text: string } => n !== undefined)
       .sort((a, b) => a.name.localeCompare(b.name))
@@ -264,7 +264,7 @@
 
   /** The first day of the 90 days up to and including the sheet's today (YYYY-MM-DD). */
   let backingFrom = $derived.by(() => {
-    const d = new Date(session.today + 'T00:00:00Z');
+    const d = new Date(viewDay() + 'T00:00:00Z');
     d.setUTCDate(d.getUTCDate() - 89);
     return d.toISOString().slice(0, 10);
   });
@@ -278,7 +278,7 @@
       if (!patron) return sum;
       const figure = patron.claims
         .filter((c) => c.status === 'SETTLED' && c.settledDue !== null
-          && c.date >= backingFrom && c.date <= session.today)
+          && c.date >= backingFrom && c.date <= viewDay())
         .reduce((s, c) => s + cents(c.settledDue as string), 0);
       return sum + shareOf(figure, share);
     }, 0);
@@ -1176,8 +1176,8 @@
 <Pools {people} {crews} bind:pools />
 <Crews {people} {personDue} bind:crews />
 <Summary {people} {periods} {statuses} {tagDue} {monthDue} {gradeToday} {personDue}
-  personActive={(p) => isActive(p, session.today)}
-  reviewLateCount={people.reduce((n, p) => n + p.claims.filter((c) => reviewLate(c, session.today, reviewSla)).length, 0)}
+  personActive={(p) => isActive(p, viewDay())}
+  reviewLateCount={people.reduce((n, p) => n + p.claims.filter((c) => reviewLate(c, viewDay(), reviewSla)).length, 0)}
   periodDue={(pd) => periodDueCents(pd, people, rates, floor.dated, lateTerms)} />
 <Duplicates {people} />
 <ClassicSummary {periods} dueTotal={classicDueTotal}
@@ -1399,7 +1399,7 @@
         <li data-testid="person-row-{p.id}">
           <input type="checkbox" data-testid="person-select" aria-label="Select {p.name}"
             checked={selectedPeople.includes(p.id)} onchange={(e) => selectPerson(p.id, e.currentTarget.checked)} />
-          <span data-testid="person-name" style="white-space: pre">{nameWithGrade(p, session.today)}</span>
+          <span data-testid="person-name" style="white-space: pre">{nameWithGrade(p, viewDay())}</span>
           <span data-testid="person-grade">{gradeToday(p)}</span>
           <select data-testid="person-inline-grade" aria-label="Grade of {p.name}"
             value={inlineGrades[p.id] ?? gradeToday(p)}
@@ -1421,7 +1421,7 @@
           {#if shows('terms')}<span>terms <span data-testid="person-terms">{p.terms ?? ''}</span></span>{/if}
           {#if shows('contact')}<span>contact <span data-testid="person-contact">{p.contact ?? ''}</span></span>{/if}
           <span>tags <span data-testid="person-tags">{personTags(p).join(', ')}</span></span>
-          {#if shows('claimed')}<span>claimed <span data-testid="person-claimed">{fig(money(claimedCents(claimedClaims(p, session.today))))}</span></span>{/if}
+          {#if shows('claimed')}<span>claimed <span data-testid="person-claimed">{fig(money(claimedCents(claimedClaims(p, viewDay()))))}</span></span>{/if}
           {#if shows('due-total')}<span>due <span data-testid="person-due-total">{fig(dueText(personDue(p)))}</span></span>{/if}
           <span>cuts <span data-testid="person-cut-total">{fig(money(cutTotals.get(p.id) ?? 0))}</span></span>
           {#each periods as pd (pd.id)}
@@ -1451,7 +1451,7 @@
           <ul data-testid="person-snapshots">
             {#each p.snapshots ?? [] as line, i (i)}<li data-testid="person-snapshot-line">{line}</li>{/each}
           </ul>
-          <span>active <span data-testid="person-active">{isActive(p, session.today) ? 'yes' : 'no'}</span></span>
+          <span>active <span data-testid="person-active">{isActive(p, viewDay()) ? 'yes' : 'no'}</span></span>
           {#if shows('hold')}<span>on hold <span data-testid="person-hold">{p.held ? 'yes' : 'no'}</span></span>{/if}
           {#if shows('patrons')}<span>patrons <span data-testid="person-patrons">{patronNames(p)}</span></span>{/if}
           {#if shows('backing')}<span>backing <span data-testid="person-backing">{fig(money(backing(p)))}</span></span>{/if}
@@ -1486,7 +1486,7 @@
               oninput={() => { if (rowError?.id === p.id) rowError = null; }} />
           </label>
           <button type="button" data-testid="person-approver-save" onclick={() => saveApprover(p)}>Set approver</button>
-          <span>flag <span data-testid="person-flag-shown">{flagShown(p, session.today)}</span></span>
+          <span>flag <span data-testid="person-flag-shown">{flagShown(p, viewDay())}</span></span>
           <label>
             Flag reason
             <input data-testid="person-flag-reason" bind:value={flagReasons[p.id]}

@@ -2,7 +2,7 @@
   import { fig } from '../state/locale.svelte';
   import { floor } from '../state/floor.svelte';
   import { late } from '../state/late.svelte';
-  import { session } from '../state/session.svelte';
+  import { session, viewDay } from '../state/session.svelte';
   import { voidReasons } from '../state/voidReasons.svelte';
   import { templates } from '../state/templates.svelte';
   import { claimFromTemplate } from '../api/templates';
@@ -17,7 +17,7 @@
   import { periodOf, type Period } from '../api/periods';
 
   // What a claim's late charge is worked out from.
-  let lateTerms = $derived({ today: session.today, pct: late.pct, policyDate: late.policyDate, rounding: late.rounding });
+  let lateTerms = $derived({ today: viewDay(), pct: late.pct, policyDate: late.policyDate, rounding: late.rounding });
 
   let { personId, claims, rates, periods, grades, people, reviewSla, onchange, onreassign }: {
     personId: number;
@@ -861,13 +861,13 @@
         <span>corrects #<span data-testid="claim-corrects">{c.corrects ?? ''}</span></span>
         <span>due <span data-testid="claim-due">{fig(dueText(claimDueCents(c, rates, grades, floor.dated, lateTerms)))}</span></span>
         <span>due by <span data-testid="claim-due-by">{dueBy(c)}</span></span>
-        <span>overdue <span data-testid="claim-overdue">{overdue(c, session.today) ? 'yes' : 'no'}</span></span>
+        <span>overdue <span data-testid="claim-overdue">{overdue(c, viewDay()) ? 'yes' : 'no'}</span></span>
         <span data-testid="claim-status">{c.status}</span>
-        <span>review late <span data-testid="claim-review-late">{reviewLate(c, session.today, reviewSla) ? 'yes' : 'no'}</span></span>
+        <span>review late <span data-testid="claim-review-late">{reviewLate(c, viewDay(), reviewSla) ? 'yes' : 'no'}</span></span>
         <span>batch <span data-testid="claim-batch">{c.settleBatch ?? ''}</span></span>
         <span>stated <span data-testid="claim-stated">{c.stated ? 'yes' : 'no'}</span></span>
         <span>opened by <span data-testid="claim-opened-by">{c.openedBy ?? ''}</span></span>
-        <span>deferred <span data-testid="claim-deferred">{deferred(c, session.today) ? 'yes' : 'no'}</span></span>
+        <span>deferred <span data-testid="claim-deferred">{deferred(c, viewDay()) ? 'yes' : 'no'}</span></span>
         <span>until <span data-testid="claim-deferred-until">{c.deferredUntil ?? ''}</span></span>
         <span>split from #<span data-testid="claim-split-from">{c.splitFrom ?? ''}</span></span>
         <span>late entry <span data-testid="claim-late-entry">{c.lateEntry ? 'yes' : 'no'}</span></span>

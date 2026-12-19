@@ -32,6 +32,46 @@ public final class SheetController {
      */
     static final String ASOF_HEADER = "X-As-Of";
 
+    /**
+     * The preview date of the signed-in user's screen, sent by the front end with its reads while it
+     * is set: reads then see the sheet's current records as if its today were that date (see
+     * {@link History#preview}). Changes take no notice of it: they use the sheet's real today.
+     */
+    static final String PREVIEW_HEADER = "X-Preview";
+
+    /**
+     * How a request's screen shows sheets: as they stand now (both null), as they stood at the end of
+     * an as-of date, or as they stand now previewed with a date as their today. An as-of date wins.
+     */
+    record Showing(LocalDate asOf, LocalDate preview) {
+        boolean now() {
+            return asOf == null && preview == null;
+        }
+
+        /** A view of the sheet as shown; only when not {@link #now()}. Close it when done. */
+        History.AsOf open(String sheet) throws SQLException {
+            return asOf != null ? History.asOf(sheet, asOf) : History.preview(sheet, preview);
+        }
+    }
+
+    /** How a request's screen shows sheets. */
+    static Showing showing(Context ctx) {
+        return new Showing(asOf(ctx), preview(ctx));
+    }
+
+    /** The preview date of a request, or null when the screen has none. */
+    static LocalDate preview(Context ctx) {
+        String raw = ctx.header(PREVIEW_HEADER);
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(raw.trim());
+        } catch (DateTimeParseException e) {
+            throw new BadRequestResponse("the preview date must be a date (YYYY-MM-DD)");
+        }
+    }
+
     private SheetController() {
     }
 
@@ -68,11 +108,16 @@ public final class SheetController {
 
     /**
      * A connection to read the sheet through: as it stood at the end of the request's as-of date
-     * (see {@link History#view}), or as it stands now. Close it when done.
+     * (see {@link History#view}), as it stands now with the request's preview date as its today (see
+     * {@link History#previewView}), or as it stands now. Close it when done.
      */
     static Connection reading(Context ctx, String sheet) throws SQLException {
         LocalDate asOf = asOf(ctx);
-        return asOf == null ? Database.dataSource().getConnection() : History.view(sheet, asOf);
+        if (asOf != null) {
+            return History.view(sheet, asOf);
+        }
+        LocalDate preview = preview(ctx);
+        return preview == null ? Database.dataSource().getConnection() : History.previewView(sheet, preview);
     }
 
     /** The sheet's today: the date to use for every date-dependent decision on the sheet. */
@@ -125,12 +170,12 @@ public final class SheetController {
             }
         }
 
-        void add(Connection c, String sheet, LocalDate asOf, Rollup.Snapshot figures) throws SQLException {
-            if (asOf == null) {
+        void add(Connection c, String sheet, Showing asOf, Rollup.Snapshot figures) throws SQLException {
+            if (asOf.now()) {
                 add(c, sheet, figures);
                 return;
             }
-            try (History.AsOf then = History.asOf(sheet, asOf)) {
+            try (History.AsOf then = asOf.open(sheet)) {
                 add(then.connection(), sheet, figures);
             }
         }
@@ -224,13 +269,13 @@ public final class SheetController {
     }
 
     /** As {@link #addBreakdown(Connection, String, Rollup.Snapshot, java.util.Map, java.util.Map)}, as of a date. */
-    private static void breakdown(Connection c, String sheet, LocalDate asOf, Rollup.Snapshot figures,
+    private static void breakdown(Connection c, String sheet, Showing asOf, Rollup.Snapshot figures,
             java.util.Map<String, Long> gradeDue, java.util.Map<String, Long> statusCounts) throws SQLException {
-        if (asOf == null) {
+        if (asOf.now()) {
             addBreakdown(c, sheet, figures, gradeDue, statusCounts);
             return;
         }
-        try (History.AsOf then = History.asOf(sheet, asOf)) {
+        try (History.AsOf then = asOf.open(sheet)) {
             addBreakdown(then.connection(), sheet, figures, gradeDue, statusCounts);
         }
     }
@@ -261,7 +306,7 @@ public final class SheetController {
         TREE_STATUSES.forEach(st -> descendantCounts.put(st, 0L));
         long descendantOverdue = 0;
         try (Connection c = Database.dataSource().getConnection()) {
-            LocalDate asOf = asOf(ctx);
+            Showing asOf = showing(ctx);
             Rollup.Snapshot own = figures(c, id, asOf);
             breakdown(c, id, asOf, own, gradeDue, statusCounts);
             if ("true".equals(ctx.queryParam("self"))) {
@@ -326,7 +371,7 @@ public final class SheetController {
                 }
                 if (exists) {
                     TREE_GRADES.forEach(g -> gradeDue.put(g, 0L));
-                    LocalDate asOf = asOf(ctx);
+                    Showing asOf = showing(ctx);
                     breakdown(c, other, asOf, figures(c, other, asOf), gradeDue, new java.util.HashMap<>());
                 }
             }
@@ -335,11 +380,11 @@ public final class SheetController {
     }
 
     /** A sheet's figures as it shows them now, or as it stood at the end of an as-of date. */
-    private static Rollup.Snapshot figures(Connection c, String sheet, LocalDate asOf) throws SQLException {
-        if (asOf == null) {
+    private static Rollup.Snapshot figures(Connection c, String sheet, Showing asOf) throws SQLException {
+        if (asOf.now()) {
             return Rollup.snapshot(c, sheet);
         }
-        try (History.AsOf then = History.asOf(sheet, asOf)) {
+        try (History.AsOf then = asOf.open(sheet)) {
             return Rollup.snapshot(then.connection(), sheet);
         }
     }

@@ -36,24 +36,37 @@ public final class SearchController {
             List<String> sheets = new ArrayList<>();
             sheets.add(sheet);
             sheets.addAll(new java.util.TreeSet<>(PersonController.treeSheets(c, sheet)));
+            // The screen's preview date, when set, is the searched sheet's today for its own figures.
+            java.time.LocalDate preview = SheetController.preview(ctx);
             for (String at : sheets) {
-                Set<Long> matched = matching(c, at, needle);
-                Rollup.Snapshot figures = Rollup.snapshot(c, at);
-                if (figures.people().isEmpty()) {
-                    continue;
-                }
-                java.time.LocalDate today = SheetController.today(c, at);
-                Map<Long, List<PersonController.GradeFrom>> grades = PersonController.gradesByPerson(c, at);
-                for (Map.Entry<Long, Rollup.Figures> e : figures.people().entrySet()) {
-                    if (matched.contains(e.getKey())) {
-                        String grade = PersonController.gradeOn(grades.getOrDefault(e.getKey(), List.of()), today);
-                        String name = e.getValue().name() + (grade == null ? "" : " (" + grade + ")");
-                        lines.add(new Line(at, name, e.getValue().dueTotal()));
+                if (preview != null && at.equals(sheet)) {
+                    try (History.AsOf view = History.preview(at, preview)) {
+                        addLines(view.connection(), at, needle, lines);
                     }
+                } else {
+                    addLines(c, at, needle, lines);
                 }
             }
         }
         ctx.json(lines);
+    }
+
+    /** Adds the lines of one sheet's matching people, in list order. */
+    private static void addLines(Connection c, String at, String needle, List<Line> lines) throws SQLException {
+        Set<Long> matched = matching(c, at, needle);
+        Rollup.Snapshot figures = Rollup.snapshot(c, at);
+        if (figures.people().isEmpty()) {
+            return;
+        }
+        java.time.LocalDate today = SheetController.today(c, at);
+        Map<Long, List<PersonController.GradeFrom>> grades = PersonController.gradesByPerson(c, at);
+        for (Map.Entry<Long, Rollup.Figures> e : figures.people().entrySet()) {
+            if (matched.contains(e.getKey())) {
+                String grade = PersonController.gradeOn(grades.getOrDefault(e.getKey(), List.of()), today);
+                String name = e.getValue().name() + (grade == null ? "" : " (" + grade + ")");
+                lines.add(new Line(at, name, e.getValue().dueTotal()));
+            }
+        }
     }
 
     /** The ids of the sheet's people whose name or an alias contains the text (lower-cased). */

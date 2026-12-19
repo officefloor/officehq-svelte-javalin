@@ -20,6 +20,9 @@ async function send<T>(path: string, init?: RequestInit): Promise<T> {
   if (session.user) headers.set('X-User', session.user);
   // While the screen shows the sheet as of a date, reads see it as it stood then and changes are refused.
   if (session.asOf && !headers.has('X-As-Of')) headers.set('X-As-Of', session.asOf);
+  // While the screen has a preview date, reads see the sheet's records as if its today were that date;
+  // changes are not sent it: they use the sheet's real today.
+  if (session.preview && (init?.method ?? 'GET') === 'GET' && !headers.has('X-Preview')) headers.set('X-Preview', session.preview);
   const res = await fetch(path, { ...init, headers });
   if (!res.ok) {
     const body: unknown = await res.json().catch(() => undefined);

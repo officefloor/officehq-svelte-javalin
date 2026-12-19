@@ -1,6 +1,6 @@
 <script lang="ts">
   import { fig } from '../state/locale.svelte';
-  import { session } from '../state/session.svelte';
+  import { session, viewDay } from '../state/session.svelte';
   import { HttpError } from '../api/http';
   import { addCrew, addCrewMember, crewDueCents, getCrews, type Crew } from '../api/crews';
   import { money } from '../api/claims';
@@ -45,7 +45,7 @@
   /** The crew lead as the screen shows a name: with their grade in force on the sheet's today. */
   function leadName(id: number | null, fallback: string | null): string {
     const p = id === null ? undefined : people.find((x) => x.id === id);
-    return p ? nameWithGrade(p, session.today) : nameOf(id, fallback);
+    return p ? nameWithGrade(p, viewDay()) : nameOf(id, fallback);
   }
 
   function due(id: number): number | null {
