@@ -13,6 +13,8 @@ export interface Plan {
   generated: number;
   /** The first five plan dates after the sheet's today and on or before the end, comma and space separated. */
   nextDates: string;
+  /** Whether the plan is paused now. */
+  paused: boolean;
 }
 
 export interface PlanInput {
@@ -41,4 +43,14 @@ export function addPlan(sheet: string, personId: number, input: PlanInput): Prom
 /** Make the DRAFT claims every plan is due by the sheet's today: how many were made. */
 export function generatePlans(sheet: string): Promise<{ made: number }> {
   return postJson<{ made: number }>(`${base(sheet)}/plans/generate`, {});
+}
+
+/** Pause a plan as of the sheet's today; answers the sheet's plans. Refused (409) when already paused. */
+export function pausePlan(sheet: string, planId: number): Promise<Plan[]> {
+  return postJson<Plan[]>(`${base(sheet)}/plans/${planId}/pause`, {});
+}
+
+/** Resume a paused plan as of the sheet's today; answers the sheet's plans. Refused (409) when not paused. */
+export function resumePlan(sheet: string, planId: number): Promise<Plan[]> {
+  return postJson<Plan[]>(`${base(sheet)}/plans/${planId}/resume`, {});
 }

@@ -3,7 +3,7 @@
   import { session } from '../state/session.svelte';
   import { AMOUNT } from '../api/claims';
   import { DATE } from '../api/rates';
-  import { addPlan, type Plan } from '../api/plans';
+  import { addPlan, pausePlan, resumePlan, type Plan } from '../api/plans';
 
   let { personId, plans, onchange }: {
     personId: number;
@@ -22,6 +22,22 @@
   let end = $state('');
   let error = $state('');
   let saving = $state(false);
+  /** The refusal of the last pause or resume, by plan id. */
+  let rowErrors: Record<number, string> = $state({});
+  let busy = $state(false);
+
+  async function setPaused(pl: Plan, pause: boolean): Promise<void> {
+    if (busy) return;
+    rowErrors = { ...rowErrors, [pl.id]: '' };
+    busy = true;
+    try {
+      onchange(await (pause ? pausePlan(sheet, pl.id) : resumePlan(sheet, pl.id)));
+    } catch {
+      rowErrors = { ...rowErrors, [pl.id]: pause ? 'Could not pause this plan.' : 'Could not resume this plan.' };
+    } finally {
+      busy = false;
+    }
+  }
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
@@ -82,7 +98,11 @@
         {/if}
         to <span data-testid="plan-end">{pl.end}</span>,
         made <span data-testid="plan-generated">{pl.generated}</span>;
-        next <span data-testid="plan-next-dates">{pl.nextDates}</span>
+        next <span data-testid="plan-next-dates">{pl.nextDates}</span>;
+        paused <span data-testid="plan-paused">{pl.paused ? 'yes' : 'no'}</span>
+        <button type="button" data-testid="plan-pause" disabled={busy} onclick={() => setPaused(pl, true)}>Pause</button>
+        <button type="button" data-testid="plan-resume" disabled={busy} onclick={() => setPaused(pl, false)}>Resume</button>
+        {#if rowErrors[pl.id]}<p data-testid="plan-error" role="alert">{rowErrors[pl.id]}</p>{/if}
       </li>
     {/each}
   </ul>
