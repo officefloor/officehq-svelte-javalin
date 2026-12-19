@@ -1,0 +1,69 @@
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 67430a33..5a007f08 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -101,6 +101,22 @@
+     return { settled: each.reduce((s, x) => s + x.settled, 0), open: each.reduce((s, x) => s + x.open, 0) };
+   });
+ 
++  /** A person's OPEN and PENDING claims' due figures in cents by age (see agedCents). */
++  function personAged(p: Person): { upTo30: number; upTo60: number; over60: number } {
++    return agedCents(liveClaims(p, session.today), rates, p.grades, floor.dated, lateTerms);
++  }
++
++  // The sheet's age buckets: everyone's buckets added up, not trimmed.
++  let agedAll = $derived.by(() => {
++    const out = { upTo30: 0, upTo60: 0, over60: 0 };
++    for (const a of people.map(personAged)) {
++      out.upTo30 += a.upTo30;
++      out.upTo60 += a.upTo60;
++      out.over60 += a.over60;
++    }
++    return out;
++  });
++
+   // The sheet's due-total skips anyone whose grade has no rate, and is trimmed.
+   let dueTotal = $derived(trimmedSum(people.map(personDue).filter((d): d is number => d !== null)));
+ 
+@@ -1066,6 +1082,9 @@
+     open in total: <span data-testid="rollup-open-total">{fig(money(settledOpenAll.open))}</span></p>
+   <p>Overdue: <span data-testid="rollup-overdue-count">{overdueAll.count}</span>
+     claims, due <span data-testid="rollup-overdue-total">{fig(money(overdueAll.total))}</span></p>
++  <p>Aged 0-30: <span data-testid="rollup-aged-0-30">{fig(money(agedAll.upTo30))}</span>,
++    31-60: <span data-testid="rollup-aged-31-60">{fig(money(agedAll.upTo60))}</span>,
++    61+: <span data-testid="rollup-aged-61">{fig(money(agedAll.over60))}</span></p>
+   <p>Cuts in total: <span data-testid="rollup-cut-total">{fig(money(cutTotal))}</span></p>
+   {#if loadError}<p data-testid="people-error" role="alert">{loadError}</p>{/if}
+ 
+@@ -1267,7 +1286,7 @@
+       {#each shownPeople as p (p.id)}
+         {@const od = personOverdue(p)}
+         {@const so = personSettledOpen(p)}
+-        {@const aged = agedCents(liveClaims(p, session.today), rates, p.grades, floor.dated, lateTerms)}
++        {@const aged = personAged(p)}
+         <li data-testid="person-row-{p.id}">
+           <input type="checkbox" data-testid="person-select" aria-label="Select {p.name}"
+             checked={selectedPeople.includes(p.id)} onchange={(e) => selectPerson(p.id, e.currentTarget.checked)} />
+diff --git a/src/main/java/net/officefloor/hq/app/StatementController.java b/src/main/java/net/officefloor/hq/app/StatementController.java
+index 2952b7d2..655337a8 100644
+--- a/src/main/java/net/officefloor/hq/app/StatementController.java
++++ b/src/main/java/net/officefloor/hq/app/StatementController.java
+@@ -31,7 +31,8 @@ public final class StatementController {
+ 
+     /**
+      * A person's statements as the front end sees them: how many, the last one's due-total and date, and
+-     * every statement standing, oldest first (by date, then by their place among the person's statements).
++     * every statement standing in their place among the person's statements (by seq, then id), so
++     * the last line is the last statement.
+      */
+     public record Summary(long count, String statedTotal, String date, List<Line> lines) {
+         static final Summary NONE = new Summary(0, null, null, List.of());
+@@ -275,7 +276,7 @@ public final class StatementController {
+                 "SELECT s.person_id, COUNT(*) OVER (PARTITION BY s.person_id) cnt, s.due_total, s.statement_date, "
+                         + "ROW_NUMBER() OVER (PARTITION BY s.person_id ORDER BY s.seq DESC, s.id DESC) rn "
+                         + "FROM statement s WHERE s.sheet_id = ? "
+-                        + "ORDER BY s.person_id, s.statement_date, s.seq, s.id")) {
++                        + "ORDER BY s.person_id, s.seq, s.id")) {
+             ps.setString(1, sheet);
+             try (ResultSet rs = ps.executeQuery()) {
+                 while (rs.next()) {
