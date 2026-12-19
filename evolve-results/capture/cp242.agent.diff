@@ -1,0 +1,69 @@
+diff --git a/src/main/frontend/src/api/people.ts b/src/main/frontend/src/api/people.ts
+index 0618b8b7..6e57fc40 100644
+--- a/src/main/frontend/src/api/people.ts
++++ b/src/main/frontend/src/api/people.ts
+@@ -349,3 +349,23 @@ export function bulkRetire(sheet: string, personIds: number[], from: string): Pr
+ export function bulkHold(sheet: string, personIds: number[], from: string, to: string): Promise<{ held: number }> {
+   return postJson<{ held: number }>(`/api/sheets/${encodeURIComponent(sheet)}/bulk-hold`, { personIds, from, to });
+ }
++
++/** The person's timeline: one line per dated thing about them, by date, and on one date their
++ *  grade changes, then their claims, then holds, then retirements, then unretirements; things of
++ *  one kind on one date by their line's text. The first grade (no from-date) is not dated and has no line. */
++export function timeline(p: Person): string[] {
++  const kinds = ['grade', 'claim', 'hold', 'retired', 'unretired'] as const;
++  const items: { date: string; kind: number; text: string }[] = [];
++  const add = (date: string, kind: (typeof kinds)[number], text: string) =>
++    items.push({ date, kind: kinds.indexOf(kind), text: `${date} ${text}` });
++  for (const g of p.grades) if (g.from !== null) add(g.from, 'grade', `grade ${g.grade}`);
++  for (const c of p.claims) add(c.date, 'claim', `claim ${c.amount} ${c.status}`);
++  for (const h of p.holds) add(h.from, 'hold', h.to === null ? 'hold' : `hold to ${h.to}`);
++  for (const r of p.retirements) {
++    add(r.from, 'retired', 'retired');
++    add(r.to, 'unretired', 'unretired');
++  }
++  if (p.retiredFrom !== null) add(p.retiredFrom, 'retired', 'retired');
++  items.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.kind - b.kind || (a.text < b.text ? -1 : a.text > b.text ? 1 : 0)));
++  return items.map((it) => it.text);
++}
+diff --git a/src/main/frontend/src/components/Claims.svelte b/src/main/frontend/src/components/Claims.svelte
+index e5a4e489..85ddac44 100644
+--- a/src/main/frontend/src/components/Claims.svelte
++++ b/src/main/frontend/src/components/Claims.svelte
+@@ -767,8 +767,11 @@
+     actionError = null;
+     const input = { amount: amount.trim(), date: date.trim(), note: note.trim(), corrects: corrects.trim(), ref: ref.trim(), tags: tags.trim() };
+     const editing = editingId === null ? undefined : claims.find((c) => c.id === editingId);
+-    if (offLines(editing, input.amount)) {
+-      error = LINES_AMOUNT;
++    if (editing !== undefined && offLines(editing, input.amount)) {
++      // A claim with lines can never take a typed amount: the refusal is the claim's, shown on its
++      // row, and its editor closes (nothing is saved), so the form is back to adding.
++      cancelEdit();
++      actionError = { id: editing.id, message: LINES_AMOUNT };
+       return;
+     }
+     const lined = editing !== undefined && editing.lines.length > 0 && input.amount === '';
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 18b8e271..76408ee2 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -6,7 +6,7 @@
+   import { downloadCsv } from '../lib/csv';
+   import { session, viewDay } from '../state/session.svelte';
+   import { HttpError } from '../api/http';
+-  import { addAlias, bulkGrade, bulkHold, bulkRetire, gradeOn, nameWithGrade, isActive, addPatron, addPerson, importPeople, cancelStatement, flagPerson, setPersonApprover, flagShown, holdCovers, holdPerson, liveClaims, claimedClaims, listPeople, mergePerson, undoMerge, movePerson, personTags, transferPerson, undoTransfer, patronShares, shareOf, quickAdd, retirePerson, unretirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
++  import { addAlias, bulkGrade, bulkHold, bulkRetire, gradeOn, nameWithGrade, isActive, addPatron, addPerson, importPeople, cancelStatement, flagPerson, setPersonApprover, flagShown, holdCovers, holdPerson, liveClaims, claimedClaims, listPeople, mergePerson, undoMerge, movePerson, personTags, transferPerson, undoTransfer, patronShares, shareOf, quickAdd, retirePerson, unretirePerson, takeStatement, timeline, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
+   import { AMOUNT, reviewLate, pendingLate, bulkOpen, bulkReassign, bulkRedate, bulkSettle, bulkVoid, cents, listTags, pasteClaims, claimedCents, money, statusCounts, reviewsAssignedTo, tagList, type BulkOpened, type BulkReassigned, type BulkRedated, type BulkSettled, type BulkVoided, type Claim } from '../api/claims';
+   import { selection } from '../state/selection.svelte';
+   import { voidReasons } from '../state/voidReasons.svelte';
+@@ -1533,6 +1533,9 @@
+           <ul data-testid="person-retirements">
+             {#each p.retirements as r, i (i)}<li data-testid="person-retirement-line">{r.from} to {r.to}</li>{/each}
+           </ul>
++          <ul data-testid="person-timeline">
++            {#each timeline(p) as line, i (i)}<li data-testid="person-timeline-line">{line}</li>{/each}
++          </ul>
+           <ul data-testid="person-snapshots">
+             {#each p.snapshots ?? [] as line, i (i)}<li data-testid="person-snapshot-line">{line}</li>{/each}
+           </ul>
