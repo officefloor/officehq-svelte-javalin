@@ -119,7 +119,7 @@ public final class SettingsController {
             Map<String, String> permissions, Integer graceDays, String noteThreshold, String entryDate,
             Map<String, Integer> gradeGrace, Map<String, String> gradeProofThreshold, String pot, String parent,
             int fiscalStartMonth, String alertThreshold, String rounding, List<DatedValue> roundingDated, String reviewThreshold,
-            Integer escalateAfter, Integer reviewSla, String proofKinds) {
+            Integer escalateAfter, Integer reviewSla, String proofKinds, String defaultGrade) {
     }
 
     /** The request body of a role set. */
@@ -142,7 +142,7 @@ public final class SettingsController {
             Map<String, String> gradeProofThreshold, Map<String, String> gradeProofThresholdFrom, String pot,
             String parent, String fiscalStartMonth, String alertThreshold, String rounding, String roundingFrom,
             String reviewThreshold, String reviewThresholdFrom, String escalateAfter, String reviewSla,
-            String proofKinds) {
+            String proofKinds, String defaultGrade) {
     }
 
     /** GET /api/sheets/{id}/settings — the sheet's roles and clerk limit. */
@@ -208,7 +208,7 @@ public final class SettingsController {
         String sheet = SheetController.sheetId(ctx);
         SettingsBody body = ctx.bodyAsClass(SettingsBody.class);
         if (body == null) {
-            body = new SettingsBody(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+            body = new SettingsBody(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
         }
         // The dated settings to record, in the order they are audited: key, value as stored, typed from-date.
         List<String[]> dated = new ArrayList<>();
@@ -350,6 +350,9 @@ public final class SettingsController {
         boolean setEntryDate = body.entryDate() != null;
         if (body.proofKinds() != null) {
             proofKindsOf(body.proofKinds()); // refuses an unknown kind before anything is written
+        }
+        if (body.defaultGrade() != null) {
+            defaultGradeOf(body.defaultGrade()); // refuses a grade that is not one before anything is written
         }
         boolean setPot = body.pot() != null;
         BigDecimal pot = setPot ? amount(body.pot(), null, "pot") : null;
@@ -558,6 +561,17 @@ public final class SettingsController {
                         }
                     }
                     Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=proof-kinds value=" + kinds);
+                }
+                if (body.defaultGrade() != null) {
+                    String grade = defaultGradeOf(body.defaultGrade());
+                    try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET default_grade = ? WHERE id = ?")) {
+                        ps.setString(1, grade.isEmpty() ? null : grade);
+                        ps.setString(2, sheet);
+                        if (ps.executeUpdate() == 0) {
+                            throw new NotFoundResponse("no such sheet");
+                        }
+                    }
+                    Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=default-grade value=" + grade);
                 }
                 c.commit();
             } catch (RuntimeException | SQLException e) {
@@ -1152,7 +1166,7 @@ public final class SettingsController {
                 fiscalStartMonth(c, sheet), alert == null ? null : alert.toPlainString(),
                 mode == null || mode.getValue().isEmpty() ? null : mode.getValue(), modesDated,
                 reviewThreshold == null ? null : reviewThreshold.toPlainString(), escalateAfter(c, sheet),
-                reviewSla(c, sheet), String.join(",", proofKinds(c, sheet)));
+                reviewSla(c, sheet), String.join(",", proofKinds(c, sheet)), recordedDefaultGrade(c, sheet));
     }
 
     /** The kinds a proof may have; a proof added with none chosen is a receipt. */
@@ -1188,5 +1202,30 @@ public final class SettingsController {
                 return v == null ? List.of() : proofKindsOf(v);
             }
         }
+    }
+
+    /** A typed default grade: A, B or C (trimmed, any case), or '' for none (A). Refuses (400) anything else. */
+    static String defaultGradeOf(String raw) {
+        String grade = raw.trim().toUpperCase(java.util.Locale.ROOT);
+        if (!grade.isEmpty() && !GRADES.contains(grade)) {
+            throw new BadRequestResponse("the default grade must be A, B or C, or blank for A");
+        }
+        return grade;
+    }
+
+    /** The sheet's default grade as recorded: null when none was set (A applies). */
+    private static String recordedDefaultGrade(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT default_grade FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        }
+    }
+
+    /** The grade a new person takes when none is given (quick-add, an imported line's blank grade): A unless set. */
+    static String defaultGrade(Connection c, String sheet) throws SQLException {
+        String v = recordedDefaultGrade(c, sheet);
+        return v == null ? "A" : v;
     }
 }

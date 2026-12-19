@@ -219,7 +219,7 @@ public final class ClaimController {
     /**
      * POST /api/sheets/{id}/quick-add — add a DRAFT claim of the amount, dated the sheet's today with
      * an empty note, for the person of that name (compared as a person's name is: trimmed, ignoring
-     * case), first adding them with grade A when the sheet has no one of that name. The person and
+     * case), first adding them with the sheet's default grade (A unless set) when the sheet has no one of that name. The person and
      * claim rules all apply, and the whole is one change: a refusal writes nothing at all. Answers
      * the person as they now are, with the new claim first.
      *
@@ -247,6 +247,8 @@ public final class ClaimController {
                     Rollup.Snapshot before = Rollup.snapshot(c, sheet);
                     Long personId = personNamed(c, sheet, personBody.name());
                     if (personId == null) {
+                        personBody = PersonController.valid(new PersonController.PersonBody(personBody.name(),
+                                SettingsController.defaultGrade(c, sheet), null, null, null));
                         PersonController.requireFreeInTree(c, sheet, List.of(personBody.name()), null);
                         try (PreparedStatement ps = c.prepareStatement(
                                 "INSERT INTO person (sheet_id, name, grade) VALUES (?, ?, ?)",

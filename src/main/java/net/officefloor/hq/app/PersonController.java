@@ -215,7 +215,8 @@ public final class PersonController {
         }
     }
 
-    /** The request body of an import: lines of name,grade,terms,contact (the last two may be absent or blank). */
+    /** The request body of an import: lines of name,grade,terms,contact (the last two may be absent or blank;
+     *  a blank grade is the sheet's default grade). */
     public record ImportBody(String text) {
     }
 
@@ -240,6 +241,7 @@ public final class PersonController {
         ImportBody raw = ctx.bodyAsClass(ImportBody.class);
         String text = raw == null || raw.text() == null ? "" : raw.text();
         List<PersonBody> bodies = new ArrayList<>();
+        String defaultGrade = null; // read once, when a line leaves its grade blank
         for (String line : text.split("\\r?\\n")) {
             if (line.isBlank()) {
                 continue;
@@ -248,7 +250,12 @@ public final class PersonController {
             if (f.length < 2 || f.length > 4) {
                 throw new BadRequestResponse("each line must be name,grade,terms,contact");
             }
-            bodies.add(valid(new PersonBody(f[0], f[1], null, null, f.length > 2 ? f[2] : "",
+            if (f[1].isBlank() && defaultGrade == null) {
+                try (Connection c = Database.dataSource().getConnection()) {
+                    defaultGrade = SettingsController.defaultGrade(c, sheet);
+                }
+            }
+            bodies.add(valid(new PersonBody(f[0], f[1].isBlank() ? defaultGrade : f[1], null, null, f.length > 2 ? f[2] : "",
                     f.length > 3 ? f[3] : "")));
         }
         if (bodies.isEmpty()) {
