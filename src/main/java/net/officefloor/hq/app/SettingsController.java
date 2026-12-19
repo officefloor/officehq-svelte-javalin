@@ -694,12 +694,13 @@ public final class SettingsController {
         }
         if (POLICY_KEYS.contains(d[0])) {
             try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO policy_version (sheet_id, version_no, setting_key, from_date) SELECT ?, "
-                            + "COALESCE(MAX(version_no), 0) + 1, ?, ? FROM policy_version WHERE sheet_id = ?")) {
+                    "INSERT INTO policy_version (sheet_id, version_no, setting_key, from_date, setting_value) SELECT ?, "
+                            + "COALESCE(MAX(version_no), 0) + 1, ?, ?, ? FROM policy_version WHERE sheet_id = ?")) {
                 ps.setString(1, sheet);
                 ps.setString(2, d[0]);
                 ps.setDate(3, java.sql.Date.valueOf(typed == null ? today : typed));
-                ps.setString(4, sheet);
+                ps.setString(4, d[1]);
+                ps.setString(5, sheet);
                 ps.executeUpdate();
             }
         }
@@ -728,6 +729,61 @@ public final class SettingsController {
             }
         }
         return out;
+    }
+
+    /**
+     * A policy version as shown: its number, its from-date (null: it counts always), the setting saved
+     * with it and its value, and the number of the sheet's claims whose policy version it is.
+     */
+    public record PolicyVersion(int version, String from, String key, String value, int claims) {
+    }
+
+    /**
+     * GET /api/sheets/{id}/policy-versions — the sheet's policy versions, oldest first, each with the
+     * number of claims whose version it is (a claim's version: the number of versions whose from-date
+     * is on or before its date).
+     */
+    public static void policyVersionList(Context ctx) throws SQLException {
+        SheetController.user(ctx);
+        String sheet = SheetController.sheetId(ctx);
+        try (Connection c = SheetController.reading(ctx, sheet)) {
+            List<Object[]> rows = new ArrayList<>();
+            try (PreparedStatement ps = c.prepareStatement("SELECT version_no, from_date, setting_key, setting_value "
+                    + "FROM policy_version WHERE sheet_id = ? ORDER BY version_no")) {
+                ps.setString(1, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        java.sql.Date d = rs.getDate(2);
+                        rows.add(new Object[] { rs.getInt(1), d == null ? null : d.toLocalDate(), rs.getString(3),
+                                rs.getString(4) });
+                    }
+                }
+            }
+            int[] counts = new int[rows.size() + 1];
+            try (PreparedStatement ps = c.prepareStatement("SELECT claim_date FROM claim WHERE sheet_id = ?")) {
+                ps.setString(1, sheet);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        LocalDate date = rs.getDate(1).toLocalDate();
+                        int n = 0;
+                        for (Object[] r : rows) {
+                            LocalDate from = (LocalDate) r[1];
+                            if (from == null || !from.isAfter(date)) {
+                                n++;
+                            }
+                        }
+                        counts[n]++;
+                    }
+                }
+            }
+            List<PolicyVersion> out = new ArrayList<>();
+            for (int i = 0; i < rows.size(); i++) {
+                Object[] r = rows.get(i);
+                out.add(new PolicyVersion((Integer) r[0], r[1] == null ? null : r[1].toString(), (String) r[2],
+                        r[3] == null ? "" : (String) r[3], counts[i + 1]));
+            }
+            ctx.json(out);
+        }
     }
 
     /** A dated setting's value from a date on. */

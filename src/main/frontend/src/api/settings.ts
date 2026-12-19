@@ -151,6 +151,21 @@ export function getSettings(sheet: string): Promise<Settings> {
   return getJson<Settings>(`${base(sheet)}/settings`);
 }
 
+/** A policy version as shown: its number, its from-date (null: it counts always), the setting saved
+ *  with it and its value, and the number of the sheet's claims whose policy version it is. */
+export interface PolicyVersion {
+  version: number;
+  from: string | null;
+  key: string;
+  value: string;
+  claims: number;
+}
+
+/** The sheet's policy versions, oldest first. */
+export function getPolicyVersions(sheet: string): Promise<PolicyVersion[]> {
+  return getJson<PolicyVersion[]>(`${base(sheet)}/policy-versions`);
+}
+
 /** The settings a save changes; a key left out stays as it is. A dated setting (all but the policy
  *  date and the period numbering from) is recorded from its from-date (YYYY-MM-DD; left out or
  *  blank: the sheet's today), keeping the values recorded from other dates. */

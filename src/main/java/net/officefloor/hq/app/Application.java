@@ -143,6 +143,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/rates/withdraw", Rollup.tracked(RateController::withdraw));
             config.routes.post("/api/sheets/{id}/import-rates", RateController::importRates);
             config.routes.get("/api/sheets/{id}/settings", SettingsController::list);
+            config.routes.get("/api/sheets/{id}/policy-versions", SettingsController::policyVersionList);
             config.routes.post("/api/sheets/{id}/settings", Rollup.tracked(SettingsController::save));
             config.routes.post("/api/sheets/{id}/roles", Rollup.tracked(SettingsController::setRole));
             config.routes.get("/api/sheets/{id}/role", SettingsController::myRole);

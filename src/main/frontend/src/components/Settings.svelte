@@ -10,9 +10,23 @@
   import { PROOF_KINDS, cents } from '../api/claims';
   import { DATE, PCT } from '../api/rates';
   import { type Grade } from '../api/people';
-  import { DAYS, WHOLE, LIMIT, PERM, PERM_ACTIONS, ROLES, ROUNDING_MODES, STANDING, getSettings, saveSettings, setRole, type PermAction, type Settings, type SettingsChange } from '../api/settings';
+  import { DAYS, WHOLE, LIMIT, PERM, PERM_ACTIONS, ROLES, ROUNDING_MODES, STANDING, getPolicyVersions, getSettings, saveSettings, setRole, type PermAction, type PolicyVersion, type Settings, type SettingsChange } from '../api/settings';
 
   const sheet = session.sheet;
+
+  // The policy versions as last shown (null: not shown, or being read again).
+  let policyShown = $state<PolicyVersion[] | null>(null);
+  let policyError = $state('');
+
+  async function showPolicy() {
+    policyShown = null;
+    policyError = '';
+    try {
+      policyShown = await getPolicyVersions(sheet);
+    } catch {
+      policyError = 'Could not read the policy versions.';
+    }
+  }
   parentSheet.id = null; // until this sheet's settings are read
 
   let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, capDated: [], policyVersions: [], floorDated: [], latePctDated: [], proofThreshold: null, noteThreshold: null, reviewThreshold: null, permissions: {}, graceDays: null, escalateAfter: null, reviewSla: null, pendingSla: null, maxOpen: null, scoreMid: null, scoreHigh: null, scoreLog: null, proofKinds: '', defaultGrade: null, entryDate: null, gradeGrace: {}, gradeProofThreshold: {}, pot: null, parent: null, fiscalStartMonth: 1, alertThreshold: null, rounding: null, roundingDated: [], gradeClerkLimit: {} });
@@ -547,6 +561,15 @@
       <input data-testid="setting-period-numbering-from" inputmode="numeric" placeholder="YYYY-MM-DD" bind:value={numberingFromValue} onfocus={() => (numberingFromTyped = true)} oninput={() => (numberingFromTyped = true)} />
     </label>
     <p>Policy version: <span data-testid="policy-version">{settings.policyVersions.length}</span></p>
+    <button type="button" data-testid="policy-show" onclick={showPolicy}>Show policy versions</button>
+    {#if policyError}<p data-testid="policy-error" role="alert">{policyError}</p>{/if}
+    {#if policyShown}
+      <ul>
+        {#each policyShown as v (v.version)}
+          <li data-testid="policy-line">{v.version} {v.from ?? 'start'} {v.key}={v.value} {v.claims}</li>
+        {/each}
+      </ul>
+    {/if}
     <p>Cap in force: <span data-testid="setting-cap-current">{fig(settings.cap ?? '')}</span></p>
     <label>
       Cap: the most a person's due-total can be (blank: no cap)

@@ -120,8 +120,8 @@ public final class SheetCloneController {
         for (String sql : List.of(
                 "INSERT INTO sheet_setting (sheet_id, setting_key, from_date, setting_value) "
                         + "SELECT ?, setting_key, from_date, setting_value FROM sheet_setting WHERE sheet_id = ?",
-                "INSERT INTO policy_version (sheet_id, version_no, setting_key, from_date) "
-                        + "SELECT ?, version_no, setting_key, from_date FROM policy_version WHERE sheet_id = ?",
+                "INSERT INTO policy_version (sheet_id, version_no, setting_key, from_date, setting_value) "
+                        + "SELECT ?, version_no, setting_key, from_date, setting_value FROM policy_version WHERE sheet_id = ?",
                 "INSERT INTO sheet_permission (sheet_id, action, roles) "
                         + "SELECT ?, action, roles FROM sheet_permission WHERE sheet_id = ?",
                 "INSERT INTO sheet_role (sheet_id, user_name, role) "
