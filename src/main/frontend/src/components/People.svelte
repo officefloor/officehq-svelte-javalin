@@ -9,7 +9,7 @@
   import { AMOUNT, reviewLate, bulkOpen, bulkReassign, bulkRedate, bulkSettle, bulkVoid, cents, listTags, pasteClaims, claimedCents, money, statusCounts, tagList, type BulkOpened, type BulkReassigned, type BulkRedated, type BulkSettled, type BulkVoided, type Claim } from '../api/claims';
   import { selection } from '../state/selection.svelte';
   import { voidReasons } from '../state/voidReasons.svelte';
-  import { agedCents, claimDueCents, DATE, dueText, listRates, overdueCents, personDueCents, scoreOf, settledOpenCents, type Rates as GradeRates } from '../api/rates';
+  import { agedCents, claimDueCents, DATE, dueText, listRates, overdueCents, personDueCents, scoreOf, scoreSettledCents, settledOpenCents, type Rates as GradeRates } from '../api/rates';
   import Claims from './Claims.svelte';
   import Plans from './Plans.svelte';
   import { generatePlans, listPlans, type Plan } from '../api/plans';
@@ -94,6 +94,11 @@
     const each = people.map(personOverdue);
     return { count: each.reduce((sum, o) => sum + o.count, 0), total: trimmedSum(each.map((o) => o.total)) };
   });
+
+  /** A person's settled figures toward their score, in cents (see scoreSettledCents). */
+  function personScoreSettled(p: Person): number {
+    return scoreSettledCents(liveClaims(p, session.today), rates, p.grades, floor.dated, lateTerms);
+  }
 
   /** A person's settled-total and open-total in cents (see settledOpenCents). */
   function personSettledOpen(p: Person): { settled: number; open: number } {
@@ -1389,8 +1394,8 @@
           {/each}
           <span>settled <span data-testid="person-settled-total">{fig(money(so.settled))}</span></span>
           <span>open <span data-testid="person-open-total">{fig(money(so.open))}</span></span>
-          <span>score <span data-testid="person-score">{scoreOf(so.settled, od.count)}</span></span>
-          <span>band <span data-testid="person-band">{bandOf(scoreOf(so.settled, od.count), scoreMid, scoreHigh)}</span></span>
+          <span>score <span data-testid="person-score">{scoreOf(personScoreSettled(p), od.count)}</span></span>
+          <span>band <span data-testid="person-band">{bandOf(scoreOf(personScoreSettled(p), od.count), scoreMid, scoreHigh)}</span></span>
           {#if shows('overdue-count')}<span>overdue <span data-testid="person-overdue-count">{od.count}</span></span>{/if}
           {#if shows('overdue-total')}<span>overdue due <span data-testid="person-overdue-total">{fig(money(od.total))}</span></span>{/if}
           <span>aged 0-30 <span data-testid="person-aged-0-30">{fig(money(aged.upTo30))}</span></span>

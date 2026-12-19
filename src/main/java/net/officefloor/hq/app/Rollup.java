@@ -155,7 +155,7 @@ public final class Rollup {
                         if (StatementController.overdue(claim, late)) {
                             overdueCount += 1;
                         }
-                        if (figure != null && claim.status().equals("SETTLED")) {
+                        if (figure != null && claim.status().equals("SETTLED") && claim.corrects() == null) {
                             settled += toCents(figure);
                         }
                         if (figure != null) {
@@ -183,7 +183,7 @@ public final class Rollup {
                 cents(trimmedSum(overdueFigures)), SettingsController.alertThreshold(c, sheet));
     }
 
-    /** A person's score: their settled figures divided by 100, minus 5 for every overdue claim that
+    /** A person's score: their settled figures (SETTLED claims that correct nothing) divided by 100, minus 5 for every overdue claim that
      *  counts, rounded half to even to a whole number (as the front end's scoreOf). */
     static long score(long settledCents, int overdueCount) {
         return BigDecimal.valueOf(settledCents - 50_000L * overdueCount, 4)

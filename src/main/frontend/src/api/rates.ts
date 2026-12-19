@@ -249,6 +249,13 @@ export function settledOpenCents(claims: Claim[], rates: Rates, grades: GradeFro
   return out;
 }
 
+/** The settled figures that count toward a person's score, in cents: the due figures of the SETTLED
+ *  claims that count and correct nothing (a correction is left out). */
+export function scoreSettledCents(claims: Claim[], rates: Rates, grades: GradeFrom[], floor: DatedValue[],
+  late: Late): number {
+  return settledOpenCents(claims.filter((c) => !c.corrects), rates, grades, floor, late).settled;
+}
+
 /** The overdue claims among those that count: how many, and the sum of their due figures in cents
  *  (a claim with no figure adds nothing). */
 export function overdueCents(claims: Claim[], rates: Rates, grades: GradeFrom[], floor: DatedValue[],
