@@ -1,0 +1,74 @@
+{
+  "checkpoint": 136,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp136_bindings-follow",
+  "phase": "mid",
+  "type": "mutative",
+  "mutates": [
+    107,
+    108,
+    111,
+    128
+  ],
+  "replaced_tests": [
+    "cp107_merge-people.spec.ts::merge people",
+    "cp108_patron-shares.spec.ts::patron shares scenario 1",
+    "cp111_transfer-person.spec.ts::transfer person",
+    "cp128_transfer-merges.spec.ts::transfer merges"
+  ],
+  "request": {
+    "spec": "Claims that move with a merge or a transfer now keep the figure a statement bound them to, and\nthe receiving person's statement count becomes their own plus the other's; the receiving person's\nlast statement stays theirs (or, having none, becomes the other's).\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nClaims that move with a merge or a transfer now keep the figure a statement bound them to, and\nthe receiving person's statement count becomes their own plus the other's; the receiving person's\nlast statement stays theirs (or, having none, becomes the other's).\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "1c0bce8b36baf3e8302a4f94d0f6d79b10ad901d",
+  "reset_sha": "",
+  "preagent_sha": "0b67c021bf7c731fafa718af9375d9f9df7d04d4",
+  "prev_sha": "0b67c021bf7c731fafa718af9375d9f9df7d04d4",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.8435836000000001,
+    "input_tokens": 30,
+    "output_tokens": 9671,
+    "cache_read_tokens": 764258,
+    "cache_creation_tokens": 62149,
+    "num_turns": 15,
+    "duration_ms": 245626,
+    "duration_api_ms": 111270,
+    "model": "claude-opus-5-5",
+    "session_id": "63a90a5c-eb88-4225-96ac-6b9637c6d13b",
+    "stop_reason": "success",
+    "result_text": "Claims that move with a merge or a transfer now keep the figure a statement bound them to. The receiving person's statement count is now their own plus the other's. All 4 tests in `bin/e2e` pass. I edited some doc comments after that run, but changed no code.\n\n**What changed (server only; the front end needed nothing):**\n\n- **New migration, `V77__statement_order.sql`:** adds a `seq` column to `statement` (default 0). A person's last statement is now the one with the highest `seq`, then the highest id.\n- **`StatementController`:** the statement summary and cancelling a statement both use that new order to find the last statement.\n- **Merge (`PersonController`):**\n  - Moved claims no longer have their statement binding cleared.\n  - The merged person's statements now move to the receiving person instead of being deleted.\n  - If the receiving person already has statements, the moved ones are placed before theirs, so their last statement stays theirs. If they have none, the other person's last becomes theirs.\n- **Transfer:**\n  - The person's claims arrive with their bound figures.\n  - Their statements come with them, in order.\n  - If they merge into someone on the other sheet, the merge rules above apply.\n\n**Behaviour change:** a transfer that doesn't merge into anyone now also brings the person's statements, where before they were dropped. The request only covers claim figures and merges, but without this the person would arrive with claims marked as bound and no statement. The tests don't cover this case; say if you'd rather statements stay behind on a plain transfer.\n\nI updated the doc comments on merge and transfer to match.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.8435836000000001,
+        "num_turns": 15,
+        "duration_ms": 245626,
+        "duration_api_ms": 111270,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp136.agent.jsonl",
+  "agent_diff_file": "cp136.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
