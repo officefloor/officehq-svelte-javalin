@@ -196,23 +196,24 @@ export function personRateOn(rates: Rates, grades: GradeFrom[], date: string): s
 /** A claim's figure in cents: the figure fixed when it was settled, or else the figure its person's
  *  last statement bound it to (OPEN or PENDING alike), or else (live) its rate figure: its
  *  amount times the rate in force on its date (among those that apply to it, see ratesForClaim) of the grade its person has in force on its date (no floor:
- *  the floor is applied last, see claimDueCents); null when it has none. */
+ *  the floor is applied before the late charge, see claimDueCents); null when it has none. */
 export function claimFigureCents(c: Claim, rates: Rates, grades: GradeFrom[], late: Late): number | null {
   if (c.settledDue !== null) return cents(c.settledDue);
   if (c.stated) return c.statedDue === null ? null : cents(c.statedDue);
   return dueCents(cents(c.amount), personRateOn(ratesForClaim(rates, c.added), grades, c.date), rounding(c, late));
 }
 
-/** A claim's due in cents: a settled claim's frozen figure; else the greater of the sheet's floor in
- *  force on its date and its figure with its late charge on top. A claim bound by a statement shows
- *  the due it was bound to as is (late charge and floor included: it no longer follows the sheet's
+/** A claim's due in cents: a settled claim's frozen figure; else its floored figure (the greater of
+ *  the sheet's floor in force on its date and its figure) with the late charge worked out on that
+ *  floored figure on top. A claim bound by a statement shows
+ *  the due it was bound to as is (floor and late charge included: it no longer follows the sheet's
  *  today). A correction has no floor and no charge. Null when it
  *  has no figure. */
 export function claimDueCents(c: Claim, rates: Rates, grades: GradeFrom[], floor: DatedValue[], late: Late): number | null {
   const figure = claimFigureCents(c, rates, grades, late);
   if (figure === null || c.settledDue !== null || c.stated) return figure;
-  const due = figure + lateCents(c, figure, late);
-  return correction(c) ? due : Math.max(due, cents(valueOn(floor, c.date, START_FLOOR)));
+  const floored = correction(c) ? figure : Math.max(figure, cents(valueOn(floor, c.date, START_FLOOR)));
+  return floored + lateCents(c, floored, late);
 }
 
 /** A person's due-total in cents: the sum of the due figures of their claims that count (0 with
