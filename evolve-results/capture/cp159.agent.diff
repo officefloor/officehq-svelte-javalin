@@ -1,0 +1,52 @@
+diff --git a/src/main/frontend/src/api/periods.ts b/src/main/frontend/src/api/periods.ts
+index 2f259600..e9fa579a 100644
+--- a/src/main/frontend/src/api/periods.ts
++++ b/src/main/frontend/src/api/periods.ts
+@@ -123,6 +123,26 @@ export function personPeriodDueCents(period: Period, person: Person, rates: Rate
+   return sum;
+ }
+ 
++/** A person's carried figure for a period in cents: the due figures now (live ones at least the floor)
++ *  of their counting claims that belong to a period ending before this one starts and were still OPEN
++ *  or PENDING at the end of this period's last day, by the status log, under the same live rules as the
++ *  period figures (a claim with no figure adds nothing). */
++export function personPeriodCarriedCents(period: Period, periods: Period[], person: Person, rates: Rates, floor: DatedValue[], late: Late): number {
++  const earlier = periods.filter((q) => q.to < period.from);
++  let sum = 0;
++  for (const c of person.claims) {
++    if (!earlier.some((q) => q.from <= c.dueBy && c.dueBy <= q.to)) continue;
++    const status = statusAt(c, period.to);
++    if (status !== 'OPEN' && status !== 'PENDING') continue;
++    const then = { ...c, status };
++    const holds = isOpen(c) ? person.holds : [];
++    const retiredFrom = isOpen(c) ? person.retiredFrom : null;
++    if (!counts(then) || liveClaims({ ...person, holds, retiredFrom, claims: [then] }, late.today).length === 0) continue;
++    sum += claimDueCents(c, rates, person.grades, floor, late) ?? 0;
++  }
++  return sum;
++}
++
+ /** The status a claim had at the end of a day, as its status log records it (each line dated the
+  *  sheet's today when the change was made): the last line dated on or before the day; null when the
+  *  claim had not been added by then. A claim with no log (made before logs were kept) has its status now. */
+diff --git a/src/main/frontend/src/components/People.svelte b/src/main/frontend/src/components/People.svelte
+index 2204773d..878e06f2 100644
+--- a/src/main/frontend/src/components/People.svelte
++++ b/src/main/frontend/src/components/People.svelte
+@@ -20,7 +20,7 @@
+   import Header from './Header.svelte';
+   import Consolidated from './Consolidated.svelte';
+   import { getDescendants, type DescendantFigures } from '../api/sheets';
+-  import { listPeriods, periodOf, periodDueCents, personPeriodDueCents, classicPeriodDueCents, type Period } from '../api/periods';
++  import { listPeriods, periodOf, periodDueCents, personPeriodDueCents, personPeriodCarriedCents, classicPeriodDueCents, type Period } from '../api/periods';
+   import { getSettings, type Settings } from '../api/settings';
+   import { floor } from '../state/floor.svelte';
+   import { late } from '../state/late.svelte';
+@@ -1175,6 +1175,7 @@
+           <span>cuts <span data-testid="person-cut-total">{fig(money(cutTotals.get(p.id) ?? 0))}</span></span>
+           {#each periods as pd (pd.id)}
+             <span>{pd.name} due <span data-testid="person-period-{pd.name}-due-total">{fig(money(personPeriodDueCents(pd, p, rates, floor.dated, lateTerms)))}</span></span>
++            <span>{pd.name} carried <span data-testid="person-period-{pd.name}-carried">{fig(money(personPeriodCarriedCents(pd, periods, p, rates, floor.dated, lateTerms)))}</span></span>
+           {/each}
+           <span>settled <span data-testid="person-settled-total">{fig(money(so.settled))}</span></span>
+           <span>open <span data-testid="person-open-total">{fig(money(so.open))}</span></span>
