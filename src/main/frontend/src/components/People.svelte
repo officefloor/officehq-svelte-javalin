@@ -77,16 +77,19 @@
     people.map((p) => ({ id: p.id, grades: p.grades, claims: liveClaims(p, session.today) })),
     rates, floor.dated, lateTerms));
 
-  /** A person's due-total in cents: their figures' sum, at most the sheet's cap; null for n/a. */
+  /** A person's due-total in cents: their figures' sum, at most the sheet's cap less their cut
+   *  total (not below 0); null for n/a. */
   function personDue(p: Person): number | null {
     const sum = personDueUncapped(p);
-    return sum === null || cap.cents === null ? sum : Math.min(sum, cap.cents);
+    if (sum === null || cap.cents === null) return sum;
+    return Math.min(sum, Math.max(0, cap.cents - (cutTotals.get(p.id) ?? 0)));
   }
 
-  /** How far a person's figures' sum is above the cap, in cents; 0 when it is not (or n/a). */
+  /** How far a person's figures' sum plus their cut total is above the cap, in cents; 0 when it is
+   *  not (or n/a). */
   function personExcess(p: Person): number {
     const sum = personDueUncapped(p);
-    return sum === null || cap.cents === null ? 0 : Math.max(0, sum - cap.cents);
+    return sum === null || cap.cents === null ? 0 : Math.max(0, sum + (cutTotals.get(p.id) ?? 0) - cap.cents);
   }
 
   /** A person's overdue claims among those that count: how many, and their due-total in cents. */

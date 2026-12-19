@@ -1269,9 +1269,10 @@ public final class SettingsController {
         return v == null ? null : new BigDecimal(v).setScale(2);
     }
 
-    /** A due-total in cents held to the cap (none when null). */
-    static long capped(long dueCents, BigDecimal cap) {
-        return cap == null ? dueCents : Math.min(dueCents, cap.movePointRight(2).longValueExact());
+    /** A due-total in cents held to the cap (none when null) less the person's cut total in cents, not below 0. */
+    static long capped(long dueCents, BigDecimal cap, long cutCents) {
+        return cap == null ? dueCents
+                : Math.min(dueCents, Math.max(0, cap.movePointRight(2).longValueExact() - cutCents));
     }
 
     /**

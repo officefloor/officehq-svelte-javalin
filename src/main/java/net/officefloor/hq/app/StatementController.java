@@ -194,7 +194,8 @@ public final class StatementController {
         // As on screen: n/a when the grade in force today has no rate today, unless a counting claim has a figure.
         BigDecimal dueTotal = !kept && rateOn(ratesFor(rates, grades, today), today) == null
                 ? null
-                : BigDecimal.valueOf(SettingsController.capped(total, SettingsController.cap(c, sheet)), 2);
+                : BigDecimal.valueOf(SettingsController.capped(total, SettingsController.cap(c, sheet),
+                        PoolController.cutTotalsCents(c, sheet).getOrDefault(personId, 0L)), 2);
         return new Taken(bound, count, dueTotal);
     }
 

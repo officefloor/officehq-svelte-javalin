@@ -127,6 +127,7 @@ public final class Rollup {
         }
         SettingsController.Dated floor = SettingsController.floor(c, sheet);
         BigDecimal cap = SettingsController.cap(c, sheet);
+        Map<Long, Long> cutTotals = cap == null ? Map.of() : PoolController.cutTotalsCents(c, sheet);
         StatementController.Late late = StatementController.late(c, sheet);
         Map<Long, List<ClaimController.Claim>> claims = ClaimController.claimsByPerson(c, sheet);
         Map<Long, List<PersonController.GradeFrom>> grades = PersonController.gradesByPerson(c, sheet);
@@ -177,7 +178,7 @@ public final class Rollup {
                     }
                     boolean na = !kept && StatementController.rateOn(
                             StatementController.ratesFor(rates, personGrades, today), today) == null;
-                    due = SettingsController.capped(due, cap);
+                    due = SettingsController.capped(due, cap, cutTotals.getOrDefault(id, 0L));
                     claimedTotal += claimed;
                     overdueFigures.add(overdue);
                     if (!na) {

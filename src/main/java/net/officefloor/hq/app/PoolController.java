@@ -410,6 +410,19 @@ public final class PoolController {
         return most + 1;
     }
 
+    /** Each person's cut total in cents, by person id: their cuts across every pool they are a member of, added up. */
+    static Map<Long, Long> cutTotalsCents(Connection c, String sheet) throws SQLException {
+        Map<Long, Long> out = new java.util.HashMap<>();
+        for (Pool pool : pools(c, sheet)) {
+            for (Member m : pool.members()) {
+                if (m.personId() != null && m.cut() != null) {
+                    out.merge(m.personId(), new BigDecimal(m.cut()).movePointRight(2).longValueExact(), Long::sum);
+                }
+            }
+        }
+        return out;
+    }
+
     /** The sheet's pools, in the order they were added, each with its members and total. */
     static List<Pool> pools(Connection c, String sheet) throws SQLException {
         Map<Long, String> names = new LinkedHashMap<>();
