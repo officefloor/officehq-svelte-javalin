@@ -9,7 +9,8 @@ export interface Claim {
   date: string;
   note: string;
   status: ClaimStatus;
-  /** The claim's number, given when it is opened: the sheet-wide number (12), or with period
+  /** The claim's number, given when it is opened: the sheet-wide number of its fiscal year (FY2026-12;
+   *  older claims keep a plain 12), or with period
    *  numbering its period's name and number (P1-3, X-2 in no period); null for a draft. */
   number: string | null;
   /** The due fixed when the claim was settled, two decimals; null when it has none (its due is live). */

@@ -1435,39 +1435,56 @@ public final class ClaimController {
     }
 
     /**
-     * Takes the next claim number of the sheet's tree: the sheets of a tree (the sheet, its ancestors
-     * and its descendants, see PersonController#treeSheets) share one sheet-wide sequence, so the
-     * number is the next after the last given on any of them; it is kept as this sheet's last number.
-     * The rows of every sheet of the tree are locked (in id order) until the commit, so two claims
-     * opened at once anywhere in the tree get different numbers, with no gaps.
+     * Takes the next claim number of the sheet's tree, FY&lt;yyyy&gt;-&lt;n&gt;: the numbering restarts each
+     * fiscal year, the year being the fiscal year (by the sheet's fiscal year start month) of the
+     * claim's due-by, the date that places a claim in a period. The sheets of a tree (the sheet, its
+     * ancestors and its descendants, see PersonController#treeSheets) share one sequence per fiscal
+     * year, so n is the next after the last given in that year on any of them; it is kept as this
+     * sheet's last number of the year. The rows of every sheet of the tree are locked (in id order)
+     * until the commit, so two claims opened at once anywhere in the tree get different numbers, with
+     * no gaps. With period numbering in force, the period's number is taken instead.
      */
     static String nextNumber(Connection c, String sheet, LocalDate dueBy) throws SQLException {
         LocalDate from = SettingsController.periodNumberingFrom(c, sheet);
         if (from != null && !SheetController.today(c, sheet).isBefore(from)) {
             return nextPeriodNumber(c, sheet, dueBy);
         }
+        int startMonth = SettingsController.fiscalStartMonth(c, sheet);
+        int fy = dueBy.getMonthValue() >= startMonth ? dueBy.getYear() : dueBy.getYear() - 1;
         java.util.TreeSet<String> tree = new java.util.TreeSet<>(PersonController.treeSheets(c, sheet));
         tree.add(sheet);
-        long last = -1;
-        try (PreparedStatement ps = c.prepareStatement("SELECT last_claim_number FROM sheet WHERE id = ? FOR UPDATE")) {
+        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM sheet WHERE id = ? FOR UPDATE")) {
             for (String id : tree) {
                 ps.setString(1, id);
                 try (ResultSet rs = ps.executeQuery()) {
-                    if (rs.next()) {
-                        last = Math.max(last, rs.getLong(1));
-                    } else if (id.equals(sheet)) {
+                    if (!rs.next() && id.equals(sheet)) {
                         throw new NotFoundResponse("no such sheet");
                     }
                 }
             }
         }
+        long last = 0;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT last_number FROM claim_fy_sequence WHERE sheet_id = ? AND fy = ?")) {
+            for (String id : tree) {
+                ps.setString(1, id);
+                ps.setInt(2, fy);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        last = Math.max(last, rs.getLong(1));
+                    }
+                }
+            }
+        }
         long next = last + 1;
-        try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET last_claim_number = ? WHERE id = ?")) {
-            ps.setLong(1, next);
-            ps.setString(2, sheet);
+        try (PreparedStatement ps = c.prepareStatement(
+                "MERGE INTO claim_fy_sequence (sheet_id, fy, last_number) KEY (sheet_id, fy) VALUES (?, ?, ?)")) {
+            ps.setString(1, sheet);
+            ps.setInt(2, fy);
+            ps.setLong(3, next);
             ps.executeUpdate();
         }
-        return String.valueOf(next);
+        return "FY" + fy + "-" + next;
     }
 
     /**
