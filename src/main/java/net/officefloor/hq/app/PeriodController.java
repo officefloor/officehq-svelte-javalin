@@ -43,7 +43,7 @@ public final class PeriodController {
      */
     public record Period(long id, String name, String from, String to, boolean closed, String closedTotal,
             Map<Long, String> closedPeople, boolean softClosed, Integer cap, Map<Long, String> closedCarried,
-            Map<Long, String> openings) {
+            Map<Long, String> openings, boolean locked) {
     }
 
     /** The request body of an add. */
@@ -605,12 +605,15 @@ public final class PeriodController {
                 SettingsController.requireAllowed(c, sheet, user, "reopen");
                 String name;
                 try (PreparedStatement ps = c.prepareStatement(
-                        "SELECT name, closed, soft_closed FROM period WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                        "SELECT name, closed, soft_closed, locked FROM period WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
                     ps.setLong(1, periodId);
                     ps.setString(2, sheet);
                     try (ResultSet rs = ps.executeQuery()) {
                         if (!rs.next()) {
                             throw new NotFoundResponse("no such period");
+                        }
+                        if (rs.getBoolean(4)) {
+                            throw new ConflictResponse("the period is locked");
                         }
                         if (!rs.getBoolean(2) && !rs.getBoolean(3)) {
                             throw new ConflictResponse("the period is not closed");
@@ -632,6 +635,69 @@ public final class PeriodController {
                     ps.executeUpdate();
                 }
                 Audit.record("PERIOD_REOPENED sheet=" + sheet + " by=" + user + " period=" + name);
+                c.commit();
+            } catch (RuntimeException | SQLException e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(true);
+            }
+            ctx.json(periods(c, sheet));
+        }
+    }
+
+    /** POST /api/sheets/{id}/periods/{periodId}/lock — lock a period (see {@link #setLocked}). */
+    public static void lock(Context ctx) throws SQLException {
+        setLocked(ctx, true);
+    }
+
+    /** POST /api/sheets/{id}/periods/{periodId}/unlock — unlock a period (see {@link #setLocked}). */
+    public static void unlock(Context ctx) throws SQLException {
+        setLocked(ctx, false);
+    }
+
+    /**
+     * Lock or unlock a period, by a steward only (anyone else is refused with 403). A locked period
+     * cannot be reopened. Locking a locked period, or unlocking an unlocked one, is refused (409).
+     * A refusal writes nothing. Answers every period as it now is.
+     */
+    private static void setLocked(Context ctx, boolean lock) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = SheetController.sheetId(ctx);
+        long periodId = ctx.pathParamAsClass("periodId", Long.class).get();
+        try (Connection c = Database.dataSource().getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+                    throw new io.javalin.http.ForbiddenResponse("only a steward can lock or unlock a period");
+                }
+                String name;
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT name, locked FROM period WHERE id = ? AND sheet_id = ? FOR UPDATE")) {
+                    ps.setLong(1, periodId);
+                    ps.setString(2, sheet);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new NotFoundResponse("no such period");
+                        }
+                        if (rs.getBoolean(2) == lock) {
+                            throw new ConflictResponse(lock ? "the period is already locked" : "the period is not locked");
+                        }
+                        name = rs.getString(1);
+                    }
+                }
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE period SET locked = ? WHERE id = ? AND sheet_id = ? AND locked = ?")) {
+                    ps.setBoolean(1, lock);
+                    ps.setLong(2, periodId);
+                    ps.setString(3, sheet);
+                    ps.setBoolean(4, !lock);
+                    if (ps.executeUpdate() == 0) {
+                        throw new ConflictResponse(lock ? "the period is already locked" : "the period is not locked");
+                    }
+                }
+                Audit.record((lock ? "PERIOD_LOCKED" : "PERIOD_UNLOCKED") + " sheet=" + sheet + " by=" + user
+                        + " period=" + name);
                 c.commit();
             } catch (RuntimeException | SQLException e) {
                 c.rollback();
@@ -823,7 +889,7 @@ public final class PeriodController {
             }
         }
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT id, name, from_date, to_date, closed, closed_total, soft_closed, claim_cap FROM period WHERE sheet_id = ? ORDER BY from_date")) {
+                "SELECT id, name, from_date, to_date, closed, closed_total, soft_closed, claim_cap, locked FROM period WHERE sheet_id = ? ORDER BY from_date")) {
             ps.setString(1, sheet);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -834,7 +900,7 @@ public final class PeriodController {
                             rs.getBoolean(5) || rs.getBoolean(7) ? fixed.getOrDefault(rs.getLong(1), Map.of()) : null,
                             rs.getBoolean(7), rs.getObject(8, Integer.class),
                             rs.getBoolean(5) || rs.getBoolean(7) ? fixedCarried.getOrDefault(rs.getLong(1), Map.of()) : null,
-                            openingStrings(opening.getOrDefault(rs.getLong(1), Map.of()))));
+                            openingStrings(opening.getOrDefault(rs.getLong(1), Map.of())), rs.getBoolean(9)));
                 }
             }
         }

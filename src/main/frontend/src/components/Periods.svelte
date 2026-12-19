@@ -9,7 +9,7 @@
   import type { Rates } from '../api/rates';
   import { DATE } from '../api/rates';
   import { fiscal, fiscalYear } from '../state/fiscal.svelte';
-  import { addPeriod, generatePeriods, generateFiscalYear, importOpenings, closePeriod, softClosePeriod, reopenPeriod, periodDueCents, type Period } from '../api/periods';
+  import { addPeriod, generatePeriods, generateFiscalYear, importOpenings, closePeriod, softClosePeriod, reopenPeriod, lockPeriod, periodDueCents, type Period } from '../api/periods';
 
   // What a claim's late charge is worked out from.
   let lateTerms = $derived({ today: session.today, pct: late.pct, policyDate: late.policyDate, rounding: late.rounding });
@@ -74,8 +74,24 @@
         message: e instanceof HttpError && e.status === 403
           ? 'Your role may not reopen a period on this sheet.'
           : e instanceof HttpError && e.status === 409
-            ? 'This period is not closed.'
+            ? 'This period is not closed, or is locked.'
             : 'Could not reopen this period.',
+      };
+    }
+  }
+
+  async function setLocked(p: Period, lock: boolean): Promise<void> {
+    actionError = null;
+    try {
+      onchange(await lockPeriod(session.sheet, p.id, lock));
+    } catch (e) {
+      actionError = {
+        id: p.id,
+        message: e instanceof HttpError && e.status === 403
+          ? 'Only a steward may lock or unlock a period.'
+          : e instanceof HttpError && e.status === 409
+            ? (lock ? 'This period is already locked.' : 'This period is not locked.')
+            : `Could not ${lock ? 'lock' : 'unlock'} this period.`,
       };
     }
   }
@@ -215,6 +231,9 @@
           <button type="button" data-testid="period-close" onclick={() => close(p)}>Close</button>
           <button type="button" data-testid="period-soft-close" onclick={() => softClose(p)}>Soft-close</button>
           <button type="button" data-testid="period-reopen" onclick={() => reopen(p)}>Reopen</button>
+          <span>locked <span data-testid="period-locked">{p.locked ? 'yes' : 'no'}</span></span>
+          <button type="button" data-testid="period-lock" onclick={() => setLocked(p, true)}>Lock</button>
+          <button type="button" data-testid="period-unlock" onclick={() => setLocked(p, false)}>Unlock</button>
           {#if actionError?.id === p.id}<p data-testid="period-error" role="alert">{actionError.message}</p>{/if}
         </li>
       {/each}

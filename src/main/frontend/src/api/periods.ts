@@ -29,6 +29,8 @@ export interface Period {
   /** Each person's opening balance for the period, by person id, two decimals; a person absent has
    *  none. It adds to their carried figure while the period is open (and is fixed into it on close). */
   openings: Record<string, string>;
+  /** Whether a steward has locked the period: it cannot then be reopened. */
+  locked: boolean;
 }
 
 /** A period as typed: a blank from-date takes the sheet's today. */
@@ -94,6 +96,12 @@ export function softClosePeriod(sheet: string, id: number): Promise<Period[]> {
  *  when it is not closed. */
 export function reopenPeriod(sheet: string, id: number): Promise<Period[]> {
   return postJson<Period[]>(`${base(sheet)}/${id}/reopen`, {});
+}
+
+/** Lock or unlock a period (a steward only); answers every period as it now is. Refused (403) for
+ *  any other role, (409) when it is already locked (or, to unlock, not locked). */
+export function lockPeriod(sheet: string, id: number, lock: boolean): Promise<Period[]> {
+  return postJson<Period[]>(`${base(sheet)}/${id}/${lock ? 'lock' : 'unlock'}`, {});
 }
 
 /** The period whose dates contain a date, or undefined for none (periods never overlap). A claim
