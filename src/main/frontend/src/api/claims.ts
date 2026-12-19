@@ -68,6 +68,9 @@ export interface Claim {
   /** The number of the bulk settle (batch) that settled the claim or made it PENDING; null when it
    *  was settled one at a time, or never settled. */
   settleBatch: number | null;
+  /** The claim's lines, in the order added, each as "<label> <qty> x <unit>"; a claim with lines has
+   *  their total as its amount. */
+  lines: string[];
 }
 
 /** DRAFT when added; DRAFT -> OPEN -> SETTLED, DRAFT -> DELETED (back to DRAFT on the sheet-today it
@@ -185,6 +188,12 @@ export function addClaimProof(sheet: string, id: number): Promise<Claim> {
 /** Comment on a claim (any status); a blank comment is refused (400). */
 export function addClaimComment(sheet: string, id: number, text: string): Promise<Claim> {
   return postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/comment`, { text });
+}
+
+/** Add a line (a label, a whole quantity of at least 1, a unit amount with up to two decimals) to a
+ *  DRAFT claim: the claim's amount becomes the total of its lines. */
+export function addClaimLine(sheet: string, id: number, line: { label: string; qty: string; unit: string }): Promise<Claim> {
+  return postJson<Claim>(`${sheetBase(sheet)}/claims/${id}/line`, line);
 }
 
 /** Split an amount (more than 0.00, less than the claim's) off an OPEN claim into a new OPEN claim:

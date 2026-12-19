@@ -8,7 +8,7 @@
   import { selection, select } from '../state/selection.svelte';
   import { HttpError } from '../api/http';
   import {
-    AMOUNT, CLAIM_AMOUNT, addClaim, deferClaim, remindClaim, deferred, dueBy, overdue, changeClaimStatus, redateClaim, resettleClaim, splitClaim, addClaimProof, addClaimComment, updateClaim, lockClaim, unlockClaim, lockedBy, refTaken, tagList, type Claim, type ClaimAction,
+    AMOUNT, CLAIM_AMOUNT, addClaim, deferClaim, remindClaim, deferred, dueBy, overdue, changeClaimStatus, redateClaim, resettleClaim, splitClaim, addClaimProof, addClaimComment, addClaimLine, updateClaim, lockClaim, unlockClaim, lockedBy, refTaken, tagList, type Claim, type ClaimAction,
   } from '../api/claims';
   import { claimDueCents, dueText, type Rates } from '../api/rates';
   import { reassignClaim, type GradeFrom, type Person } from '../api/people';
@@ -254,6 +254,60 @@
     }
   }
 
+  /** The line typed on each claim, by claim id. */
+  let lineInputs = $state<Record<number, { label: string; qty: string; unit: string }>>({});
+
+  function lineInput(id: number): { label: string; qty: string; unit: string } {
+    return lineInputs[id] ?? { label: '', qty: '', unit: '' };
+  }
+
+  function setLine(id: number, key: 'label' | 'qty' | 'unit', v: string): void {
+    lineInputs[id] = { ...lineInput(id), [key]: v };
+    if (actionError?.id === id) actionError = null;
+  }
+
+  const LINE_HINT = 'Type a label, a whole quantity of at least 1 and a unit amount with up to two decimals.';
+
+  // Adding a line is an edit of the claim: the server decides by the same rules (a DRAFT only, not
+  // locked by another user's editor, not due in a closed period, a role that may edit).
+  async function addLine(c: Claim): Promise<void> {
+    actionError = null;
+    const { label, qty, unit } = lineInput(c.id);
+    const input = { label: label.trim(), qty: qty.trim(), unit: unit.trim() };
+    if (input.label === '' || !/^\d+$/.test(input.qty) || Number(input.qty) < 1 || !/^\d+(\.\d{1,2})?$/.test(input.unit)) {
+      actionError = { id: c.id, message: LINE_HINT };
+      return;
+    }
+    try {
+      const saved = await addClaimLine(session.sheet, c.id, input);
+      delete lineInputs[c.id];
+      onchange(claims.map((x) => (x.id === saved.id ? saved : x)));
+    } catch (e) {
+      const holder = e instanceof HttpError ? lockedBy(e.body) : null;
+      actionError = {
+        id: c.id,
+        message: holder !== null
+          ? `${holder} is editing this claim, so it cannot gain a line until they save or cancel.`
+          : e instanceof HttpError && e.status === 409
+          ? 'Only a draft claim can have lines added.'
+          : e instanceof HttpError && e.status === 423
+          ? 'This claim falls due in a closed period, so it cannot gain a line.'
+          : e instanceof HttpError && e.status === 403
+          ? 'Your role may not edit a claim on this sheet.'
+          : e instanceof HttpError && e.status === 400
+          ? LINE_HINT
+          : 'Could not add this line.',
+      };
+    }
+  }
+
+  /** Whether an amount typed for a claim with lines differs from their total (which it keeps). */
+  function offLines(c: Claim | undefined, typed: string): boolean {
+    return c !== undefined && c.lines.length > 0 && typed !== '' && Number(typed) !== Number(c.amount);
+  }
+
+  const LINES_AMOUNT = 'This claim has lines: its amount is their total and cannot be typed.';
+
   /** The amount typed to split off each claim, by claim id. */
   let splitAmounts = $state<Record<number, string>>({});
 
@@ -346,6 +400,10 @@
     const corrects = c.corrects === null ? '' : String(c.corrects);
     if (!CLAIM_AMOUNT.test(value)) {
       actionError = { id: c.id, message: 'Type an amount with up to two decimals (below zero only for a correction).' };
+      return;
+    }
+    if (offLines(c, value)) {
+      actionError = { id: c.id, message: LINES_AMOUNT };
       return;
     }
     if (value.startsWith('-') !== Boolean(corrects)) {
@@ -513,7 +571,13 @@
     error = '';
     actionError = null;
     const input = { amount: amount.trim(), date: date.trim(), note: note.trim(), corrects: corrects.trim(), ref: ref.trim(), tags: tags.trim() };
-    if (!CLAIM_AMOUNT.test(input.amount)) {
+    const editing = editingId === null ? undefined : claims.find((c) => c.id === editingId);
+    if (offLines(editing, input.amount)) {
+      error = LINES_AMOUNT;
+      return;
+    }
+    const lined = editing !== undefined && editing.lines.length > 0 && input.amount === '';
+    if (!lined && !CLAIM_AMOUNT.test(input.amount)) {
       error = 'Type an amount with up to two decimals (below zero only for a correction).';
       return;
     }
@@ -692,6 +756,16 @@
             {#each c.log as line, i (i)}<li data-testid="claim-log-line">{line}</li>{/each}
           </ol>
         {/if}
+        <ol data-testid="claim-lines" aria-label="Lines">
+          {#each c.lines as line, i (i)}<li data-testid="claim-lines-line">{line}</li>{/each}
+        </ol>
+        <input data-testid="claim-line-label" aria-label="Line label" placeholder="Label"
+          bind:value={() => lineInput(c.id).label, (v) => setLine(c.id, 'label', v)} />
+        <input data-testid="claim-line-qty" inputmode="numeric" aria-label="Line quantity" placeholder="Qty"
+          bind:value={() => lineInput(c.id).qty, (v) => setLine(c.id, 'qty', v)} />
+        <input data-testid="claim-line-unit" inputmode="decimal" aria-label="Line unit amount" placeholder="Unit"
+          bind:value={() => lineInput(c.id).unit, (v) => setLine(c.id, 'unit', v)} />
+        <button type="button" data-testid="claim-line-add" onclick={() => addLine(c)}>Add line</button>
         <ol data-testid="claim-comments" aria-label="Comments">
           {#each c.comments as line, i (i)}<li data-testid="claim-comments-line">{line}</li>{/each}
         </ol>

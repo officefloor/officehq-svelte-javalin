@@ -219,7 +219,7 @@ public final class SheetCloneController {
         }
 
         // Claims, person by person in list order, each person's in the order they are listed (oldest
-        // first), with their logs and comments. Figures a statement bound are not carried.
+        // first), with their logs, comments and lines. Figures a statement bound are not carried.
         Map<Long, Long> claims = new LinkedHashMap<>();
         for (Map.Entry<Long, Long> p : people.entrySet()) {
             List<Long> claimIds = new ArrayList<>();
@@ -260,6 +260,9 @@ public final class SheetCloneController {
                                 + "WHERE sheet_id = ? AND claim_id = ? ORDER BY id",
                         "INSERT INTO claim_comment (sheet_id, claim_id, by_user, comment_date, text) "
                                 + "SELECT ?, ?, by_user, comment_date, text FROM claim_comment "
+                                + "WHERE sheet_id = ? AND claim_id = ? ORDER BY id",
+                        "INSERT INTO claim_line (sheet_id, claim_id, label, qty, unit_amount) "
+                                + "SELECT ?, ?, label, qty, unit_amount FROM claim_line "
                                 + "WHERE sheet_id = ? AND claim_id = ? ORDER BY id")) {
                     try (PreparedStatement ps = c.prepareStatement(sql)) {
                         ps.setString(1, to);

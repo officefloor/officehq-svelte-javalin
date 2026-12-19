@@ -1662,6 +1662,9 @@ public final class PersonController {
                             + "WHERE sheet_id = ? AND claim_id = ? ORDER BY id",
                     "INSERT INTO claim_comment (sheet_id, claim_id, by_user, comment_date, text) "
                             + "SELECT ?, ?, by_user, comment_date, text FROM claim_comment "
+                            + "WHERE sheet_id = ? AND claim_id = ? ORDER BY id",
+                    "INSERT INTO claim_line (sheet_id, claim_id, label, qty, unit_amount) "
+                            + "SELECT ?, ?, label, qty, unit_amount FROM claim_line "
                             + "WHERE sheet_id = ? AND claim_id = ? ORDER BY id")) {
                 try (PreparedStatement ps = c.prepareStatement(sql)) {
                     ps.setString(1, to);
@@ -1726,6 +1729,7 @@ public final class PersonController {
         for (String sql : List.of(
                 "DELETE FROM claim_log WHERE sheet_id = ? AND claim_id IN (SELECT id FROM claim WHERE person_id = ?)",
                 "DELETE FROM claim_comment WHERE sheet_id = ? AND claim_id IN (SELECT id FROM claim WHERE person_id = ?)",
+                "DELETE FROM claim_line WHERE sheet_id = ? AND claim_id IN (SELECT id FROM claim WHERE person_id = ?)",
                 "DELETE FROM claim WHERE sheet_id = ? AND person_id = ?",
                 "DELETE FROM statement WHERE sheet_id = ? AND person_id = ?",
                 "DELETE FROM person_hold WHERE sheet_id = ? AND person_id = ?",
