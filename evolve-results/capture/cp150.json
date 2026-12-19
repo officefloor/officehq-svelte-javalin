@@ -1,0 +1,64 @@
+{
+  "checkpoint": 150,
+  "stack": {
+    "repo": "/home/daniel/officehq-svelte-javalin",
+    "origin": "git@github.com:officefloor/officehq-svelte-javalin.git",
+    "name": "officehq-svelte-javalin",
+    "base_ref": "base-empty",
+    "base_commit": "525de4d375e9816193ace3b04fd079c79db85394"
+  },
+  "checkpoint_id": "cp150_tree-search",
+  "phase": "mid",
+  "type": "additive",
+  "mutates": [],
+  "replaced_tests": [],
+  "request": {
+    "spec": "A search box and a button list, over this sheet and every other sheet of its tree, every person\nwhose name or an alias contains the typed text (case ignored), one line per person as\n<sheet id> <name> <due-total>, this sheet's people first in list order, then the other sheets' by\nsheet id.\n",
+    "prompt": "You are implementing ONE change to this application.\n\nFIRST read AGENTS.md \u2014 it states the working rules and how the app is tested, and sends you to\nDESIGN.md for the app's stack and conventions. Follow both.\n\nTHE CHANGE REQUEST:\nA search box and a button list, over this sheet and every other sheet of its tree, every person\nwhose name or an alias contains the typed text (case ignored), one line per person as\n<sheet id> <name> <due-total>, this sheet's people first in list order, then the other sheets' by\nsheet id.\n\nYour work is verified by an automated Playwright UI test already installed under e2e/specs/.\nRead that spec: it declares the exact data-testid anchors, values, test data and any audit\nrecords it expects \u2014 match them. Run `bin/e2e` to build the app, start it, and run the test as\nyou work; iterate until it passes. Change whatever the request needs across the app \u2014 its stored\ndata, its server and its front end. Do NOT edit bin/build, bin/start, bin/stop, bin/e2e,\nAGENTS.md, CLAUDE.md, DESIGN.md, e2e/support/ or the test spec.\n"
+  },
+  "commit_sha": "e67db47df426ff8ca6fdc8788ca90c6f0c9ddc7d",
+  "reset_sha": "",
+  "preagent_sha": "ad45bfc2d9b07c14ff54172302b182bef0c4ffaf",
+  "prev_sha": "ad45bfc2d9b07c14ff54172302b182bef0c4ffaf",
+  "base_sha": "525de4d375e9816193ace3b04fd079c79db85394",
+  "agent": {
+    "ok": true,
+    "cost_usd": 0.5319284,
+    "input_tokens": 6,
+    "output_tokens": 697,
+    "cache_read_tokens": 95984,
+    "cache_creation_tokens": 1353,
+    "num_turns": 2,
+    "duration_ms": 9672,
+    "duration_api_ms": 73919,
+    "model": "claude-opus-5-5",
+    "session_id": "fc7a00b2-d6eb-4044-9382-045c8c849aec",
+    "stop_reason": "success",
+    "result_text": "The tree search is in, and all 4 tests in `bin/e2e` pass.\n\n**How it works:** Type into the search box and press the button. The screen lists every person in this sheet's tree whose name or one of whose aliases contains the text, ignoring case. Each line reads `<sheet id> <name> <due-total>`. This sheet's people come first in list order, then the other sheets' people, sorted by sheet id. The \"tree\" is the sheet's ancestors and descendants, the same set the existing name-clash check uses, so sibling sheets aren't included. An empty search lists everyone in the tree.\n\n**Changes:**\n- **Server:** a new `SearchController.java` with `GET /api/sheets/{id}/search?q=\u2026`, registered in `Application.java`. Due-totals come from the existing rollup (`Rollup.snapshot`), so they show `n/a` when a person has no due-total, as elsewhere in the app.\n- **Front end:** a new `api/search.ts` and a `components/TreeSearch.svelte` component, placed on the home page above the audit viewer. It uses the test's `search-name`, `search`, `search-count` and `search-line` testids. The count is cleared each time the button is pressed and shown again when the results arrive. A failed request shows a `search-error` message.\n\nThe search writes no audit records, since it changes nothing, and no database migration was needed.\n\n**Limitation:** when the screen shows the sheet as of a past date, the search still shows people and due-totals as they stand now. The existing consolidated figures behave the same way, and the test doesn't cover this case.",
+    "error": "",
+    "attempts": [
+      {
+        "ok": true,
+        "limit_reached": false,
+        "retryable": false,
+        "timed_out": false,
+        "cost_usd": 0.5319284,
+        "num_turns": 2,
+        "duration_ms": 9672,
+        "duration_api_ms": 73919,
+        "error": ""
+      }
+    ]
+  },
+  "agent_stream_file": "cp150.agent.jsonl",
+  "agent_diff_file": "cp150.agent.diff",
+  "build_log_file": null,
+  "tests": {
+    "gated": false,
+    "queued": true
+  },
+  "probe": null,
+  "pinned_touched": [],
+  "acceptance_touched": [],
+  "impact_gate": null
+}
