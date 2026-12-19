@@ -296,6 +296,17 @@ export function bulkReassign(sheet: string, claimIds: number[], personId: number
   return postJson<BulkReassigned>(`${sheetBase(sheet)}/bulk-reassign`, { claimIds, personId });
 }
 
+/** How a bulk re-date went: how many of the selected claims were re-dated and how many refused. */
+export interface BulkRedated {
+  redated: number;
+  refused: number;
+}
+
+/** Re-date the selected claims, in list order, by the rules of re-dating one (blank date: the sheet's today); the rest are left as they are. */
+export function bulkRedate(sheet: string, claimIds: number[], date: string): Promise<BulkRedated> {
+  return postJson<BulkRedated>(`${sheetBase(sheet)}/bulk-redate`, { claimIds, date });
+}
+
 /** How a paste went: how many DRAFT claims it added. */
 export interface Pasted {
   added: number;

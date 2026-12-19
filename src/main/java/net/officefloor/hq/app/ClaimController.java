@@ -1092,39 +1092,8 @@ public final class ClaimController {
         try (Connection c = Database.dataSource().getConnection()) {
             c.setAutoCommit(false);
             try {
-                if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
-                    throw new ForbiddenResponse("only a steward can re-date a claim");
-                }
-                LocalDate date;
-                try {
-                    date = text.isEmpty() ? SheetController.today(c, sheet) : LocalDate.parse(text);
-                } catch (DateTimeParseException e) {
-                    throw new BadRequestResponse("the date must be a date (yyyy-mm-dd)");
-                }
-                Claim before = requireClaim(c, sheet, claimId);
-                if (!before.status().equals("OPEN") && !before.status().equals("PENDING")) {
-                    throw new ConflictResponse("only an open or pending claim can be re-dated");
-                }
-                LocalDate old = LocalDate.parse(before.date());
-                // Its period is that of its due-by, which a re-date leaves as it is.
-                PeriodController.requireOpenOn(c, sheet, LocalDate.parse(before.dueBy()));
-                PersonController.requireNotRetiredOn(c, sheet, before.personId(), date);
-                String personName = requirePerson(c, sheet, before.personId());
-                String number = before.number();
-                // The guard on the status is in the UPDATE itself; the row stays locked until the commit.
-                try (PreparedStatement ps = c.prepareStatement(
-                        "UPDATE claim SET claim_date = ?, claim_number = ? WHERE id = ? AND sheet_id = ? "
-                                + "AND status IN ('OPEN', 'PENDING')")) {
-                    ps.setDate(1, Date.valueOf(date));
-                    ps.setObject(2, number);
-                    ps.setLong(3, claimId);
-                    ps.setString(4, sheet);
-                    if (ps.executeUpdate() == 0) {
-                        throw new ConflictResponse("only an open or pending claim can be re-dated");
-                    }
-                }
-                Audit.record(auditLine("CLAIM_REDATED", sheet, user, personName, new BigDecimal(before.amount()),
-                        date, number, " old=" + old + " new=" + date));
+                LocalDate date = redateDate(c, sheet, text);
+                Audit.record(redateOne(c, sheet, user, claimId, date));
                 c.commit();
                 ctx.json(requireClaim(c, sheet, claimId));
             } catch (RuntimeException | SQLException e) {
@@ -1133,6 +1102,106 @@ public final class ClaimController {
             } finally {
                 c.setAutoCommit(true);
             }
+        }
+    }
+
+    /** The date a re-date moves claims to: the text given, or the sheet's today when blank (400 when not a date). */
+    private static LocalDate redateDate(Connection c, String sheet, String text) throws SQLException {
+        try {
+            return text.isEmpty() ? SheetController.today(c, sheet) : LocalDate.parse(text);
+        } catch (DateTimeParseException e) {
+            throw new BadRequestResponse("the date must be a date (yyyy-mm-dd)");
+        }
+    }
+
+    /**
+     * Re-dates one claim by the rules of {@link #redate}, inside the caller's transaction; answers its
+     * CLAIM_REDATED line. A refusal is thrown as its HTTP response.
+     */
+    private static String redateOne(Connection c, String sheet, String user, long claimId, LocalDate date)
+            throws SQLException {
+        if (!SettingsController.STEWARD.equals(SettingsController.roleOf(c, sheet, user))) {
+            throw new ForbiddenResponse("only a steward can re-date a claim");
+        }
+        Claim before = requireClaim(c, sheet, claimId);
+        if (!before.status().equals("OPEN") && !before.status().equals("PENDING")) {
+            throw new ConflictResponse("only an open or pending claim can be re-dated");
+        }
+        LocalDate old = LocalDate.parse(before.date());
+        // Its period is that of its due-by, which a re-date leaves as it is.
+        PeriodController.requireOpenOn(c, sheet, LocalDate.parse(before.dueBy()));
+        PersonController.requireNotRetiredOn(c, sheet, before.personId(), date);
+        String personName = requirePerson(c, sheet, before.personId());
+        String number = before.number();
+        // The guard on the status is in the UPDATE itself; the row stays locked until the commit.
+        try (PreparedStatement ps = c.prepareStatement(
+                "UPDATE claim SET claim_date = ?, claim_number = ? WHERE id = ? AND sheet_id = ? "
+                        + "AND status IN ('OPEN', 'PENDING')")) {
+            ps.setDate(1, Date.valueOf(date));
+            ps.setObject(2, number);
+            ps.setLong(3, claimId);
+            ps.setString(4, sheet);
+            if (ps.executeUpdate() == 0) {
+                throw new ConflictResponse("only an open or pending claim can be re-dated");
+            }
+        }
+        return auditLine("CLAIM_REDATED", sheet, user, personName, new BigDecimal(before.amount()),
+                date, number, " old=" + old + " new=" + date);
+    }
+
+    /** The request body of a bulk re-date: the claims selected and their new date (blank for the sheet's today). */
+    public record BulkRedateBody(List<Long> claimIds, String date) {
+    }
+
+    /** How a bulk re-date went: how many claims were re-dated and how many refused. */
+    public record BulkRedated(int redated, int refused) {
+    }
+
+    /**
+     * POST /api/sheets/{id}/bulk-redate — re-dates each selected claim, in list order, by exactly the
+     * rules of re-dating one claim (see {@link #redate}); each that cannot be re-dated is refused and
+     * left as it is. Each claim is its own change, with its own audit and rollup lines. A date that is
+     * not a date refuses the whole request (400). Registered untracked, as {@link #bulkOpen}.
+     */
+    public static void bulkRedate(Context ctx) throws SQLException {
+        String user = SheetController.user(ctx);
+        String sheet = SheetController.sheetId(ctx);
+        BulkRedateBody body = ctx.body().isBlank() ? null : ctx.bodyAsClass(BulkRedateBody.class);
+        List<Long> selected = body == null || body.claimIds() == null ? List.of() : body.claimIds();
+        String text = body == null || body.date() == null ? "" : body.date().trim();
+        synchronized (Rollup.lock(sheet)) {
+            int done = 0;
+            int refused = 0;
+            try (Connection c = Database.dataSource().getConnection()) {
+                LocalDate date = redateDate(c, sheet, text);
+                if (SheetController.archived(c, sheet)) {
+                    ctx.json(new BulkRedated(0, (int) selected.stream().distinct().count()));
+                    return;
+                }
+                List<Long> ordered = listOrder(c, sheet, selected);
+                refused += (int) selected.stream().distinct().filter(id -> !ordered.contains(id)).count();
+                for (long claimId : ordered) {
+                    c.setAutoCommit(false);
+                    try {
+                        Rollup.Snapshot before = Rollup.snapshot(c, sheet);
+                        List<String> lines = new ArrayList<>();
+                        lines.add(redateOne(c, sheet, user, claimId, date));
+                        lines.addAll(Rollup.lines(sheet, user, before, Rollup.snapshot(c, sheet)));
+                        c.commit();
+                        lines.forEach(Audit::record);
+                        done++;
+                    } catch (HttpResponseException e) {
+                        c.rollback();
+                        refused++;
+                    } catch (RuntimeException | SQLException e) {
+                        c.rollback();
+                        throw e;
+                    } finally {
+                        c.setAutoCommit(true);
+                    }
+                }
+            }
+            ctx.json(new BulkRedated(done, refused));
         }
     }
 

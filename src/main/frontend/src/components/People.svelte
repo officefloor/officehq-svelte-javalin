@@ -3,7 +3,7 @@
   import { session } from '../state/session.svelte';
   import { HttpError } from '../api/http';
   import { GRADES, addAlias, bulkGrade, bulkRetire, gradeOn, isActive, addPatron, addPerson, importPeople, cancelStatement, holdCovers, holdPerson, liveClaims, listPeople, mergePerson, movePerson, personTags, transferPerson, patronShares, shareOf, quickAdd, retirePerson, unretirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
-  import { AMOUNT, bulkOpen, bulkReassign, bulkSettle, cents, listTags, pasteClaims, claimedCents, money, statusCounts, tagList, type BulkOpened, type BulkReassigned, type BulkSettled, type Claim } from '../api/claims';
+  import { AMOUNT, bulkOpen, bulkReassign, bulkRedate, bulkSettle, cents, listTags, pasteClaims, claimedCents, money, statusCounts, tagList, type BulkOpened, type BulkReassigned, type BulkRedated, type BulkSettled, type Claim } from '../api/claims';
   import { selection } from '../state/selection.svelte';
   import { agedCents, claimDueCents, DATE, dueText, listRates, overdueCents, personDueCents, settledOpenCents, type Rates as GradeRates } from '../api/rates';
   import Claims from './Claims.svelte';
@@ -713,6 +713,28 @@
     }
   }
 
+  /** The date the selected claims are re-dated to (blank for the sheet's today); how the last bulk re-date went. */
+  let redateDate = $state('');
+  let redateResult = $state<BulkRedated | null>(null);
+  let redateError = $state('');
+
+  async function redateSelected(): Promise<void> {
+    if (bulkRunning) return;
+    redateResult = null;
+    redateError = '';
+    bulkRunning = true;
+    try {
+      const result = await bulkRedate(sheet, selection.ids, redateDate.trim());
+      selection.ids = [];
+      await load();
+      redateResult = result;
+    } catch {
+      redateError = 'Could not re-date the selected claims.';
+    } finally {
+      bulkRunning = false;
+    }
+  }
+
   /** The people selected (by their checkboxes) for a bulk grade, by id. */
   let selectedPeople = $state<number[]>([]);
   let bulkGradeValue = $state<Grade>('A');
@@ -967,6 +989,18 @@
         refused <span data-testid="bulk-reassign-refused">{reassignResult.refused}</span></p>
     {/if}
     {#if reassignError}<p data-testid="bulk-reassign-error" role="alert">{reassignError}</p>{/if}
+    <label>
+      Re-date selected to
+      <input type="date" data-testid="bulk-redate-date" bind:value={redateDate} oninput={() => (redateError = '')} />
+    </label>
+    <button type="button" data-testid="bulk-redate" disabled={bulkRunning} onclick={redateSelected}>
+      Re-date selected ({selection.ids.length})
+    </button>
+    {#if redateResult}
+      <p>Re-dated <span data-testid="bulk-redated">{redateResult.redated}</span>,
+        refused <span data-testid="bulk-redate-refused">{redateResult.refused}</span></p>
+    {/if}
+    {#if redateError}<p data-testid="bulk-redate-error" role="alert">{redateError}</p>{/if}
     <div data-testid="bulk-grade-form" oninput={() => (bulkGradeError = '')}>
       <label>
         Grade selected people
