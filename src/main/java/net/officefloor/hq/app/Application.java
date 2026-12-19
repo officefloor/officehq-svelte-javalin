@@ -140,6 +140,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/grades/merge", GradeController::merge);
             config.routes.get("/api/sheets/{id}/rates", RateController::list);
             config.routes.post("/api/sheets/{id}/rates", Rollup.tracked(RateController::set));
+            config.routes.post("/api/sheets/{id}/rates/withdraw", Rollup.tracked(RateController::withdraw));
             config.routes.post("/api/sheets/{id}/import-rates", RateController::importRates);
             config.routes.get("/api/sheets/{id}/settings", SettingsController::list);
             config.routes.post("/api/sheets/{id}/settings", Rollup.tracked(SettingsController::save));

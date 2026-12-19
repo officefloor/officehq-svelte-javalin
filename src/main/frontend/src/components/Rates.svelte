@@ -4,7 +4,7 @@
   import { session, viewDay } from '../state/session.svelte';
   import { type Grade, type Person } from '../api/people';
   import { money } from '../api/claims';
-  import { DATE, PCT, importRates, rateOn, ratePreviewCents, setRate, type Late, type Rates } from '../api/rates';
+  import { DATE, PCT, importRates, rateOn, ratePreviewCents, setRate, withdrawRate, type Late, type Rate, type Rates } from '../api/rates';
   import { floor } from '../state/floor.svelte';
 
   let { rates, people, late, onchange }: {
@@ -87,6 +87,20 @@
     }
   }
 
+  /** Withdraw a rate row's newest version; a refusal shows on the rate form's error. */
+  async function withdraw(r: Rate): Promise<void> {
+    if (saving) return;
+    error = '';
+    saving = true;
+    try {
+      onchange(await withdrawRate(session.sheet, r.grade, r.from));
+    } catch {
+      error = `Could not withdraw the rate for grade ${r.grade}.`;
+    } finally {
+      saving = false;
+    }
+  }
+
   // The import: lines of grade,rate,from,to, all set or none.
   let importText = $state('');
   /** How many rates the last import set; cleared while the next one runs. */
@@ -129,6 +143,7 @@
               <span data-testid="rate-pct">{fig(r.pct)}</span>% from {r.from ?? 'the start'}{#if r.to}
                 through <span data-testid="rate-to">{r.to}</span>{/if}
               (version <span data-testid="rate-version">{r.version}</span>)
+              <button type="button" data-testid="rate-withdraw" disabled={saving} onclick={() => withdraw(r)}>Withdraw</button>
             </li>
           {/each}
         </ul>

@@ -50,6 +50,13 @@ export function setRate(sheet: string, grade: Grade, pct: string, from: string |
   return postJson<Rate[]>(base(sheet), { grade, pct, from, to });
 }
 
+/** Withdraw the newest version of a grade's rate for a from-date (null: from the start); the
+ *  version before it applies again, or with none the rate is gone. Only a steward may. Answers
+ *  every rate as it now is. */
+export function withdrawRate(sheet: string, grade: Grade, from: string | null): Promise<Rates> {
+  return postJson<Rate[]>(`${base(sheet)}/withdraw`, { grade, from });
+}
+
 /** How a rate import went: how many rates it set, and every rate as it now is. */
 export interface ImportedRates {
   set: number;
