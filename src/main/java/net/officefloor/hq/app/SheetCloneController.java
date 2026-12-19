@@ -100,9 +100,9 @@ public final class SheetCloneController {
     private static void copy(Connection c, String from, String to, String user) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "INSERT INTO sheet (id, created_by, today, policy_date, period_numbering_from, grace_days, "
-                        + "entry_date, settle_batch, pot, fiscal_start_month, alert_threshold, escalate_after, review_sla, max_open, score_mid, score_high, score_log, cloned_from) "
+                        + "entry_date, settle_batch, pot, fiscal_start_month, alert_threshold, escalate_after, review_sla, pending_sla, max_open, score_mid, score_high, score_log, cloned_from) "
                         + "SELECT ?, ?, today, policy_date, period_numbering_from, grace_days, entry_date, "
-                        + "settle_batch, pot, fiscal_start_month, alert_threshold, escalate_after, review_sla, max_open, score_mid, score_high, score_log, ? FROM sheet WHERE id = ?")) {
+                        + "settle_batch, pot, fiscal_start_month, alert_threshold, escalate_after, review_sla, pending_sla, max_open, score_mid, score_high, score_log, ? FROM sheet WHERE id = ?")) {
             ps.setString(1, to);
             ps.setString(2, user);
             ps.setString(3, from);
@@ -285,10 +285,10 @@ public final class SheetCloneController {
                 long newId;
                 try (PreparedStatement ps = c.prepareStatement(
                         "INSERT INTO claim (sheet_id, person_id, amount, claim_date, note, status, settled_due, opened_by, "
-                                + "due_by, deferred_until, proofs, photo_proofs, late_entry, reminded_on, escalated, review_on, waived, held, ext_ref, tags, void_reason, "
+                                + "due_by, deferred_until, proofs, photo_proofs, late_entry, reminded_on, escalated, review_on, pending_on, waived, held, ext_ref, tags, void_reason, "
                                 + "edited_by, settle_batch, terms, added_seq, review_assignee) "
                                 + "SELECT ?, ?, amount, claim_date, note, status, settled_due, opened_by, "
-                                + "due_by, deferred_until, proofs, photo_proofs, late_entry, reminded_on, escalated, review_on, waived, held, ext_ref, tags, void_reason, "
+                                + "due_by, deferred_until, proofs, photo_proofs, late_entry, reminded_on, escalated, review_on, pending_on, waived, held, ext_ref, tags, void_reason, "
                                 + "edited_by, settle_batch, terms, added_seq, review_assignee FROM claim WHERE id = ? AND sheet_id = ?",
                         Statement.RETURN_GENERATED_KEYS)) {
                     ps.setString(1, to);

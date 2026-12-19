@@ -8,7 +8,7 @@
   import { session } from '../state/session.svelte';
   import { compareSheet, type SheetComparison } from '../api/sheets';
 
-  let { people, periods, statuses, tagDue, monthDue, gradeToday, personDue, personActive, periodDue, reviewLateCount }: {
+  let { people, periods, statuses, tagDue, monthDue, gradeToday, personDue, personActive, periodDue, reviewLateCount, pendingLateCount }: {
     /** Everyone on the sheet, retired or not, with their claims. */
     people: Person[];
     periods: Period[];
@@ -28,6 +28,8 @@
     personActive: (p: Person) => boolean;
     /** How many REVIEW claims on the sheet are past the review SLA. */
     reviewLateCount: number;
+    /** How many PENDING claims on the sheet are past the pending SLA. */
+    pendingLateCount: number;
   } = $props();
 
   // Per grade: the people on it today, retired people excluded, how many of them are active, and
@@ -160,6 +162,7 @@
     </tbody>
   </table>
   <p>Late in review: <span data-testid="summary-review-late-count">{reviewLateCount}</span></p>
+  <p>Late in pending: <span data-testid="summary-pending-late-count">{pendingLateCount}</span></p>
   {#if voidCounts.length > 0}
     <table>
       <thead><tr><th>Void reason</th><th>Claims</th></tr></thead>

@@ -15,7 +15,7 @@
   const sheet = session.sheet;
   parentSheet.id = null; // until this sheet's settings are read
 
-  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, floorDated: [], latePctDated: [], proofThreshold: null, noteThreshold: null, reviewThreshold: null, permissions: {}, graceDays: null, escalateAfter: null, reviewSla: null, maxOpen: null, scoreMid: null, scoreHigh: null, scoreLog: null, proofKinds: '', defaultGrade: null, entryDate: null, gradeGrace: {}, gradeProofThreshold: {}, pot: null, parent: null, fiscalStartMonth: 1, alertThreshold: null, rounding: null, roundingDated: [], gradeClerkLimit: {} });
+  let settings = $state<Settings>({ clerkLimit: null, floor: '1.00', terms: 14, latePct: '0.00', roles: [], policyDate: null, periodNumberingFrom: null, gradeTerms: {}, cap: null, floorDated: [], latePctDated: [], proofThreshold: null, noteThreshold: null, reviewThreshold: null, permissions: {}, graceDays: null, escalateAfter: null, reviewSla: null, pendingSla: null, maxOpen: null, scoreMid: null, scoreHigh: null, scoreLog: null, proofKinds: '', defaultGrade: null, entryDate: null, gradeGrace: {}, gradeProofThreshold: {}, pot: null, parent: null, fiscalStartMonth: 1, alertThreshold: null, rounding: null, roundingDated: [], gradeClerkLimit: {} });
 
   /** The settings that are dated, by the key of their fields; each is saved from its from-date. */
   // A grade's own dated settings are keyed by the grade's code (A, B, C or one added to the sheet).
@@ -63,6 +63,8 @@
   let escalateAfterTyped = $state(false);
   let reviewSlaValue = $state('');
   let reviewSlaTyped = $state(false);
+  let pendingSlaValue = $state('');
+  let pendingSlaTyped = $state(false);
   let maxOpenValue = $state('');
   let maxOpenTyped = $state(false);
   let scoreMidValue = $state('');
@@ -142,6 +144,8 @@
     escalateAfterTyped = false;
     reviewSlaValue = s.reviewSla === null ? '' : String(s.reviewSla);
     reviewSlaTyped = false;
+    pendingSlaValue = s.pendingSla === null ? '' : String(s.pendingSla);
+    pendingSlaTyped = false;
     maxOpenValue = s.maxOpen === null ? '' : String(s.maxOpen);
     maxOpenTyped = false;
     scoreMidValue = s.scoreMid === null ? '' : String(s.scoreMid);
@@ -258,6 +262,7 @@
     if (graceDaysTyped) change.graceDays = graceDaysValue.trim();
     if (escalateAfterTyped) change.escalateAfter = escalateAfterValue.trim();
     if (reviewSlaTyped) change.reviewSla = reviewSlaValue.trim();
+    if (pendingSlaTyped) change.pendingSla = pendingSlaValue.trim();
     if (maxOpenTyped) change.maxOpen = maxOpenValue.trim();
     if (scoreMidTyped) change.scoreMid = scoreMidValue.trim();
     if (scoreHighTyped) change.scoreHigh = scoreHighValue.trim();
@@ -369,6 +374,10 @@
     }
     if (change.reviewSla && !DAYS.test(change.reviewSla)) {
       settingsError = 'Type the review SLA as a whole number of days, 0 or more, or leave it blank for none.';
+      return;
+    }
+    if (change.pendingSla && !DAYS.test(change.pendingSla)) {
+      settingsError = 'Type the pending SLA as a whole number of days, 0 or more, or leave it blank for none.';
       return;
     }
     if (change.maxOpen && !DAYS.test(change.maxOpen)) {
@@ -597,6 +606,11 @@
     <label>
       Review SLA: a claim still in review more than this many days after it went to review is review-late (blank: none)
       <input data-testid="setting-review-sla" inputmode="numeric" bind:value={reviewSlaValue} onfocus={() => (reviewSlaTyped = true)} oninput={() => (reviewSlaTyped = true)} />
+    </label>
+    <p>Pending SLA (blank: none): <span data-testid="setting-pending-sla-current">{settings.pendingSla ?? ''}</span></p>
+    <label>
+      Pending SLA: a claim still pending more than this many days after it went to pending is pending-late (blank: none)
+      <input data-testid="setting-pending-sla" inputmode="numeric" bind:value={pendingSlaValue} onfocus={() => (pendingSlaTyped = true)} oninput={() => (pendingSlaTyped = true)} />
     </label>
     <p>Maximum open claims per person (blank: none): <span data-testid="setting-max-open-current">{settings.maxOpen ?? ''}</span></p>
     <label>

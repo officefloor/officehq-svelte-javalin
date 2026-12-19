@@ -88,6 +88,8 @@ export interface Claim {
   added: number;
   /** YYYY-MM-DD: the sheet's today on which the claim last went to REVIEW; null when it never did. */
   reviewOn: string | null;
+  /** YYYY-MM-DD: the sheet's today on which the claim last went to PENDING; null when it never did. */
+  pendingOn: string | null;
 }
 
 /** DRAFT when added; DRAFT -> OPEN -> SETTLED, DRAFT -> DELETED (back to DRAFT on the sheet-today it
@@ -334,6 +336,15 @@ export function overdue(c: Claim, today: string): boolean {
 export function reviewLate(c: Claim, today: string, sla: number | null): boolean {
   if (c.status !== 'REVIEW' || c.reviewOn === null || sla === null) return false;
   const d = new Date(c.reviewOn + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() + sla);
+  return d.toISOString().slice(0, 10) < today;
+}
+
+/** Whether a PENDING claim is past the pending SLA: its pending day plus the SLA days (null: none)
+ *  is before the sheet's today. */
+export function pendingLate(c: Claim, today: string, sla: number | null): boolean {
+  if (c.status !== 'PENDING' || c.pendingOn == null || sla === null) return false;
+  const d = new Date(c.pendingOn + 'T00:00:00Z');
   d.setUTCDate(d.getUTCDate() + sla);
   return d.toISOString().slice(0, 10) < today;
 }

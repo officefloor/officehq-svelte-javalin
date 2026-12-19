@@ -71,6 +71,10 @@ import java.util.regex.Pattern;
  * whose review day (the sheet's today when it went to REVIEW) plus it is before the sheet's today is
  * review-late.
  *
+ * The pending SLA (pending-sla; a whole number of days; none when blank; not dated): a PENDING claim
+ * whose pending day (the sheet's today when it last went to PENDING) plus it is before the sheet's
+ * today is pending-late.
+ *
  * The maximum open claims (max-open; a whole number, 0 or more; none when blank; not dated):
  * opening a claim (alone, by the bulk button or by a paste) is refused while its person already has
  * that many OPEN or PENDING claims (see ClaimController#requireUnderMaxOpen).
@@ -137,7 +141,7 @@ public final class SettingsController {
             int fiscalStartMonth, String alertThreshold, String rounding, List<DatedValue> roundingDated, String reviewThreshold,
             Integer escalateAfter, Integer reviewSla, String proofKinds, String defaultGrade,
             Map<String, String> gradeClerkLimit, Integer scoreMid, Integer scoreHigh, String scoreLog,
-            Integer maxOpen) {
+            Integer maxOpen, Integer pendingSla) {
     }
 
     /** The request body of a role set. */
@@ -162,7 +166,7 @@ public final class SettingsController {
             String reviewThreshold, String reviewThresholdFrom, String escalateAfter, String reviewSla,
             String proofKinds, String defaultGrade, Map<String, String> gradeClerkLimit,
             Map<String, String> gradeClerkLimitFrom, String scoreMid, String scoreHigh, String scoreLog,
-            String maxOpen) {
+            String maxOpen, String pendingSla) {
     }
 
     /** GET /api/sheets/{id}/settings — the sheet's roles and clerk limit. */
@@ -228,7 +232,7 @@ public final class SettingsController {
         String sheet = SheetController.sheetId(ctx);
         SettingsBody body = ctx.bodyAsClass(SettingsBody.class);
         if (body == null) {
-            body = new SettingsBody(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+            body = new SettingsBody(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
         }
         // The dated settings to record, in the order they are audited: key, value as stored, typed from-date.
         List<String[]> dated = new ArrayList<>();
@@ -362,6 +366,7 @@ public final class SettingsController {
             }
             reviewSla = Integer.parseInt(body.reviewSla().trim());
         }
+        pendingSlaOf(body.pendingSla()); // refuses a pending SLA that is not a whole number before anything is written
         scoreThreshold(body.scoreMid(), "mid"); // refuses a threshold that is not a whole number before anything is written
         scoreThreshold(body.scoreHigh(), "high");
         maxOpenOf(body.maxOpen()); // refuses a maximum that is not a whole number before anything is written
@@ -592,6 +597,22 @@ public final class SettingsController {
                     }
                     Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=review-sla value="
                             + (reviewSla == null ? "" : reviewSla));
+                }
+                if (body.pendingSla() != null) {
+                    Integer pendingSla = pendingSlaOf(body.pendingSla());
+                    try (PreparedStatement ps = c.prepareStatement("UPDATE sheet SET pending_sla = ? WHERE id = ?")) {
+                        if (pendingSla == null) {
+                            ps.setNull(1, java.sql.Types.INTEGER);
+                        } else {
+                            ps.setInt(1, pendingSla);
+                        }
+                        ps.setString(2, sheet);
+                        if (ps.executeUpdate() == 0) {
+                            throw new NotFoundResponse("no such sheet");
+                        }
+                    }
+                    Audit.record("SETTING_CHANGED sheet=" + sheet + " by=" + user + " key=pending-sla value="
+                            + (pendingSla == null ? "" : pendingSla));
                 }
                 if (body.scoreMid() != null) {
                     saveScoreThreshold(c, user, sheet, "score_mid", "score-mid", scoreThreshold(body.scoreMid(), "mid"));
@@ -978,6 +999,31 @@ public final class SettingsController {
         }
     }
 
+    /** A pending SLA as sent: null when blank; refuses anything but a whole number of days, 0 or more. */
+    static Integer pendingSlaOf(String raw) {
+        if (raw == null || raw.trim().isEmpty()) {
+            return null;
+        }
+        if (!DAYS.matcher(raw.trim()).matches()) {
+            throw new BadRequestResponse("the pending SLA must be a whole number of days, 0 or more, or blank");
+        }
+        return Integer.parseInt(raw.trim());
+    }
+
+    /** The sheet's pending SLA in days as saved; null when there is none. */
+    static Integer pendingSla(Connection c, String sheet) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT pending_sla FROM sheet WHERE id = ?")) {
+            ps.setString(1, sheet);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                int v = rs.getInt(1);
+                return rs.wasNull() ? null : v;
+            }
+        }
+    }
+
     /** The sheet's review SLA in days as saved; null when there is none. */
     static Integer reviewSla(Connection c, String sheet) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT review_sla FROM sheet WHERE id = ?")) {
@@ -1339,7 +1385,7 @@ public final class SettingsController {
                 reviewThreshold == null ? null : reviewThreshold.toPlainString(), escalateAfter(c, sheet),
                 reviewSla(c, sheet), String.join(",", proofKinds(c, sheet)), recordedDefaultGrade(c, sheet),
                 gradeClerkLimit(c, sheet), scoreThreshold(c, sheet, "score_mid"), scoreThreshold(c, sheet, "score_high"),
-                scoreLog(c, sheet) ? "on" : null, maxOpen(c, sheet));
+                scoreLog(c, sheet) ? "on" : null, maxOpen(c, sheet), pendingSla(c, sheet));
     }
 
     /** The kinds a proof may have; a proof added with none chosen is a receipt. */

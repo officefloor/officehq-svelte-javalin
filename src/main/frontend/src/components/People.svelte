@@ -7,7 +7,7 @@
   import { session, viewDay } from '../state/session.svelte';
   import { HttpError } from '../api/http';
   import { addAlias, bulkGrade, bulkRetire, gradeOn, nameWithGrade, isActive, addPatron, addPerson, importPeople, cancelStatement, flagPerson, setPersonApprover, flagShown, holdCovers, holdPerson, liveClaims, claimedClaims, listPeople, mergePerson, movePerson, personTags, transferPerson, undoTransfer, patronShares, shareOf, quickAdd, retirePerson, unretirePerson, takeStatement, updatePerson, watchPerson, type Grade, type Person } from '../api/people';
-  import { AMOUNT, reviewLate, bulkOpen, bulkReassign, bulkRedate, bulkSettle, bulkVoid, cents, listTags, pasteClaims, claimedCents, money, statusCounts, reviewsAssignedTo, tagList, type BulkOpened, type BulkReassigned, type BulkRedated, type BulkSettled, type BulkVoided, type Claim } from '../api/claims';
+  import { AMOUNT, reviewLate, pendingLate, bulkOpen, bulkReassign, bulkRedate, bulkSettle, bulkVoid, cents, listTags, pasteClaims, claimedCents, money, statusCounts, reviewsAssignedTo, tagList, type BulkOpened, type BulkReassigned, type BulkRedated, type BulkSettled, type BulkVoided, type Claim } from '../api/claims';
   import { selection } from '../state/selection.svelte';
   import { voidReasons } from '../state/voidReasons.svelte';
   import { agedCents, claimDueCents, DATE, dueText, listRates, overdueCents, personDueCents, scoreOf, scoreSettledCents, settledOpenCents, sharePartsCents, type Rates as GradeRates } from '../api/rates';
@@ -44,6 +44,7 @@
   let periods = $state<Period[]>([]);
   /** The sheet's review SLA in days; null for none. */
   let reviewSla = $state<number | null>(null);
+  let pendingSla = $state<number | null>(null);
   /** The sheet's score thresholds; null for none. */
   let scoreMid = $state<number | null>(null);
   let scoreHigh = $state<number | null>(null);
@@ -1030,6 +1031,7 @@
       ratesParent = settings.parent;
       parentSheet.id = settings.parent;
       reviewSla = settings.reviewSla;
+      pendingSla = settings.pendingSla;
       scoreMid = settings.scoreMid;
       scoreHigh = settings.scoreHigh;
       loadError = '';
@@ -1179,6 +1181,7 @@
 <Summary {people} {periods} {statuses} {tagDue} {monthDue} {gradeToday} {personDue}
   personActive={(p) => isActive(p, viewDay())}
   reviewLateCount={people.reduce((n, p) => n + p.claims.filter((c) => reviewLate(c, viewDay(), reviewSla)).length, 0)}
+  pendingLateCount={people.reduce((n, p) => n + p.claims.filter((c) => pendingLate(c, viewDay(), pendingSla)).length, 0)}
   periodDue={(pd) => periodDueCents(pd, people, rates, floor.dated, lateTerms)} />
 <Duplicates {people} />
 <ClassicSummary {periods} dueTotal={classicDueTotal}
@@ -1536,7 +1539,7 @@
           <button type="button" data-testid="person-transfer-undo" onclick={() => transferUndo(p)}>Undo transfer</button>
           {#if rowError?.id === p.id}<p data-testid="person-error" role="alert">{rowError.message}</p>{/if}
           <Plans personId={p.id} plans={plans.filter((pl) => pl.personId === p.id)} onchange={plansChanged} />
-          <Claims personId={p.id} claims={p.claims} rates={rates} {periods} grades={p.grades} {people} {reviewSla}
+          <Claims personId={p.id} claims={p.claims} rates={rates} {periods} grades={p.grades} {people} {reviewSla} {pendingSla}
             onchange={(claims) => setClaims(p.id, claims)} onreassign={replacePeople} />
         </li>
       {/each}
