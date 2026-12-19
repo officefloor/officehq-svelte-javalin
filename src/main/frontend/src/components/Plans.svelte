@@ -3,7 +3,7 @@
   import { session } from '../state/session.svelte';
   import { AMOUNT } from '../api/claims';
   import { DATE } from '../api/rates';
-  import { addPlan, pausePlan, resumePlan, type Plan } from '../api/plans';
+  import { addPlan, changePlanAmount, pausePlan, resumePlan, type Plan } from '../api/plans';
 
   let { personId, plans, onchange }: {
     personId: number;
@@ -25,6 +25,27 @@
   /** The refusal of the last pause or resume, by plan id. */
   let rowErrors: Record<number, string> = $state({});
   let busy = $state(false);
+  /** The amount typed into each plan's amount entry, by plan id. */
+  let newAmounts: Record<number, string> = $state({});
+
+  async function saveAmount(pl: Plan): Promise<void> {
+    if (busy) return;
+    rowErrors = { ...rowErrors, [pl.id]: '' };
+    const value = (newAmounts[pl.id] ?? '').trim();
+    if (!AMOUNT.test(value)) {
+      rowErrors = { ...rowErrors, [pl.id]: 'The amount must be a number of 0.00 or more, with up to two decimals.' };
+      return;
+    }
+    busy = true;
+    try {
+      onchange(await changePlanAmount(sheet, pl.id, value));
+      newAmounts = { ...newAmounts, [pl.id]: '' };
+    } catch {
+      rowErrors = { ...rowErrors, [pl.id]: 'Could not change this plan\'s amount.' };
+    } finally {
+      busy = false;
+    }
+  }
 
   async function setPaused(pl: Plan, pause: boolean): Promise<void> {
     if (busy) return;
@@ -102,6 +123,26 @@
         paused <span data-testid="plan-paused">{pl.paused ? 'yes' : 'no'}</span>
         <button type="button" data-testid="plan-pause" disabled={busy} onclick={() => setPaused(pl, true)}>Pause</button>
         <button type="button" data-testid="plan-resume" disabled={busy} onclick={() => setPaused(pl, false)}>Resume</button>
+        <label>
+          New amount
+          <input
+            data-testid="plan-amount"
+            inputmode="decimal"
+            value={newAmounts[pl.id] ?? ''}
+            oninput={(e) => {
+              newAmounts = { ...newAmounts, [pl.id]: e.currentTarget.value };
+              rowErrors = { ...rowErrors, [pl.id]: '' };
+            }}
+          />
+        </label>
+        <button type="button" data-testid="plan-amount-save" disabled={busy} onclick={() => saveAmount(pl)}>Save amount</button>
+        {#if pl.changes.length > 0}
+          <ul data-testid="plan-changes">
+            {#each pl.changes as ch, i (i)}
+              <li data-testid="plan-change-line">{ch.date} amount={ch.amount}</li>
+            {/each}
+          </ul>
+        {/if}
         {#if rowErrors[pl.id]}<p data-testid="plan-error" role="alert">{rowErrors[pl.id]}</p>{/if}
       </li>
     {/each}

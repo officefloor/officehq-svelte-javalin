@@ -15,6 +15,13 @@ export interface Plan {
   nextDates: string;
   /** Whether the plan is paused now. */
   paused: boolean;
+  /** The plan's amount changes, oldest first: the sheet's today each was made on and the new amount. */
+  changes: PlanChange[];
+}
+
+export interface PlanChange {
+  date: string;
+  amount: string;
 }
 
 export interface PlanInput {
@@ -53,4 +60,9 @@ export function pausePlan(sheet: string, planId: number): Promise<Plan[]> {
 /** Resume a paused plan as of the sheet's today; answers the sheet's plans. Refused (409) when not paused. */
 export function resumePlan(sheet: string, planId: number): Promise<Plan[]> {
   return postJson<Plan[]>(`${base(sheet)}/plans/${planId}/resume`, {});
+}
+
+/** Change a plan's amount as of the sheet's today; answers the sheet's plans. A bad amount is refused (400). */
+export function changePlanAmount(sheet: string, planId: number, amount: string): Promise<Plan[]> {
+  return postJson<Plan[]>(`${base(sheet)}/plans/${planId}/amount`, { amount });
 }

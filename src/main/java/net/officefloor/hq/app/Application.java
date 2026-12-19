@@ -155,6 +155,7 @@ public class Application {
             config.routes.post("/api/sheets/{id}/plans/generate", Rollup.tracked(PlanController::generate));
             config.routes.post("/api/sheets/{id}/plans/{planId}/pause", Rollup.tracked(PlanController::pause));
             config.routes.post("/api/sheets/{id}/plans/{planId}/resume", Rollup.tracked(PlanController::resume));
+            config.routes.post("/api/sheets/{id}/plans/{planId}/amount", Rollup.tracked(PlanController::changeAmount));
             config.routes.get("/api/sheets/{id}/templates", TemplateController::list);
             config.routes.post("/api/sheets/{id}/templates", Rollup.tracked(TemplateController::save));
             config.routes.get("/api/sheets/{id}/periods", PeriodController::list);
