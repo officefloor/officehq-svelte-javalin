@@ -1,0 +1,62 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp237-u5whayxt
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202612111-sj/testing/.run/pw-artifacts  (attempt 1, exit 1)
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › cp237_today-permission.spec.ts:6:7 › today permission › today permission (11.4s)
+  ✓  2 [chromium] › cp237_today-permission.spec.ts:39:7 › today permission › today permission scenario 1 (37.7s)
+  ✓  3 [chromium] › cp237_today-permission.spec.ts:488:7 › today permission › today permission scenario 2 (12.8s)
+  ✘  4 [chromium] › cp237_today-permission.spec.ts:902:7 › today permission › today permission scenario 3 (42.5s)
+
+
+  1) [chromium] › cp237_today-permission.spec.ts:902:7 › today permission › today permission scenario 3 
+
+    Error: [31mTimed out 5000ms waiting for [39m[2mexpect([22m[31mlocator[39m[2m).[22mtoHaveText[2m([22m[32mexpected[39m[2m)[22m
+
+    Locator: getByTestId('pool-member-P1-10').getByTestId('pool-cut-P2')
+    Expected string: [32m"20.00"[39m
+    Received string: [31m""[39m
+    Call log:
+      [2m- expect.toHaveText with timeout 5000ms[22m
+    [2m  - waiting for getByTestId('pool-member-P1-10').getByTestId('pool-cut-P2')[22m
+    [2m  -   locator resolved to <span data-testid="pool-cut-P2"></span>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <span data-testid="pool-cut-P2"></span>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <span data-testid="pool-cut-P2"></span>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <span data-testid="pool-cut-P2"></span>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <span data-testid="pool-cut-P2"></span>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <span data-testid="pool-cut-P2"></span>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <span data-testid="pool-cut-P2"></span>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <span data-testid="pool-cut-P2"></span>[22m
+    [2m  -   unexpected value ""[22m
+    [2m  -   locator resolved to <span data-testid="pool-cut-P2"></span>[22m
+    [2m  -   unexpected value ""[22m
+
+
+      1623 |     await expect(pg_wes.getByTestId("pool-member-P1-" + p_ada).getByTestId("pool-cut")).toHaveText("");
+      1624 |     await expect(pg_wes.getByTestId("pool-member-P1-" + p_ada).getByTestId("pool-cut-P1")).toHaveText("");
+    > 1625 |     await expect(pg_wes.getByTestId("pool-member-P1-" + p_ada).getByTestId("pool-cut-P2")).toHaveText("20.00");
+           |                                                                                            ^
+      1626 |     await expect(pg_wes.getByTestId("pool-member-P1-" + p_cam).getByTestId("pool-share")).toHaveText("40.00");
+      1627 |     await expect(pg_wes.getByTestId("pool-member-P1-" + p_cam).getByTestId("pool-cut")).toHaveText("");
+      1628 |     await expect(pg_wes.getByTestId("pool-member-P1-" + p_cam).getByTestId("pool-cut-P1")).toHaveText("");
+
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp237_today-permission.spec.ts:1625:92
+
+  Slow test file: [chromium] › cp237_today-permission.spec.ts (1.7m)
+  Consider splitting slow test files to speed up parallel execution
+  1 failed
+    [chromium] › cp237_today-permission.spec.ts:902:7 › today permission › today permission scenario 3 
+  3 passed (1.8m)

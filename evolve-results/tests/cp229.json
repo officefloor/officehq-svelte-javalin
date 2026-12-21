@@ -1,0 +1,66 @@
+{
+  "checkpoint": 229,
+  "checkpoint_id": "cp229_grades-editable",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 7,
+  "branch": "evolve/202612111-sj/just-solve/chain7",
+  "commit_sha": "9a7ab2c3800d64bfed11cf1379e6313edd95bd6c",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-21T03:26:39",
+  "seconds": 122,
+  "build_log_file": "cp229.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp229_grades-editable.spec.ts::grades editable": true,
+      "cp229_grades-editable.spec.ts::grades editable scenario 1": true,
+      "cp229_grades-editable.spec.ts::grades editable scenario 2": true,
+      "cp229_grades-editable.spec.ts::grades editable scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp229_grades-editable.spec.ts::grades editable",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 13401,
+        "failure": ""
+      },
+      {
+        "test_id": "cp229_grades-editable.spec.ts::grades editable scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 28636,
+        "failure": ""
+      },
+      {
+        "test_id": "cp229_grades-editable.spec.ts::grades editable scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 18394,
+        "failure": ""
+      },
+      {
+        "test_id": "cp229_grades-editable.spec.ts::grades editable scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 20582,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

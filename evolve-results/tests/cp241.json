@@ -1,0 +1,66 @@
+{
+  "checkpoint": 241,
+  "checkpoint_id": "cp241_as-of-roles",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 7,
+  "branch": "evolve/202612111-sj/just-solve/chain7",
+  "commit_sha": "f2f5750dcbf7cc85677a3aff74f6fb3bfbbb4c5a",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-21T10:28:13",
+  "seconds": 132,
+  "build_log_file": "cp241.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp241_as-of-roles.spec.ts::as of roles": true,
+      "cp241_as-of-roles.spec.ts::as of roles scenario 1": true,
+      "cp241_as-of-roles.spec.ts::as of roles scenario 2": true,
+      "cp241_as-of-roles.spec.ts::as of roles scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp241_as-of-roles.spec.ts::as of roles",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 5559,
+        "failure": ""
+      },
+      {
+        "test_id": "cp241_as-of-roles.spec.ts::as of roles scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 22831,
+        "failure": ""
+      },
+      {
+        "test_id": "cp241_as-of-roles.spec.ts::as of roles scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 32504,
+        "failure": ""
+      },
+      {
+        "test_id": "cp241_as-of-roles.spec.ts::as of roles scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 22107,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

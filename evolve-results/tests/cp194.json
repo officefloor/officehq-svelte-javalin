@@ -1,0 +1,66 @@
+{
+  "checkpoint": 194,
+  "checkpoint_id": "cp194_settle-as-of-date",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 7,
+  "branch": "evolve/202612111-sj/just-solve/chain7",
+  "commit_sha": "ad6647a52e9acbaf463d09587c84e955a11b3e34",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-20T17:40:18",
+  "seconds": 141,
+  "build_log_file": "cp194.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp194_settle-as-of-date.spec.ts::settle as of date": true,
+      "cp194_settle-as-of-date.spec.ts::settle as of date scenario 1": true,
+      "cp194_settle-as-of-date.spec.ts::settle as of date scenario 2": true,
+      "cp194_settle-as-of-date.spec.ts::settle as of date scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp194_settle-as-of-date.spec.ts::settle as of date",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 10129,
+        "failure": ""
+      },
+      {
+        "test_id": "cp194_settle-as-of-date.spec.ts::settle as of date scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 37257,
+        "failure": ""
+      },
+      {
+        "test_id": "cp194_settle-as-of-date.spec.ts::settle as of date scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 25487,
+        "failure": ""
+      },
+      {
+        "test_id": "cp194_settle-as-of-date.spec.ts::settle as of date scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 20571,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

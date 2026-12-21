@@ -1,0 +1,68 @@
+{
+  "checkpoint": 172,
+  "checkpoint_id": "cp172_pending-bound",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 7,
+  "branch": "evolve/202612111-sj/just-solve/chain7",
+  "commit_sha": "6a40c0871d4315995c4e62711eabb1129326cac5",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-20T11:50:55",
+  "seconds": 135,
+  "build_log_file": "cp172.test.log",
+  "replaced_tests": [
+    "cp36_approvals.spec.ts::approvals"
+  ],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp172_pending-bound.spec.ts::pending bound": true,
+      "cp172_pending-bound.spec.ts::pending bound scenario 1": true,
+      "cp172_pending-bound.spec.ts::pending bound scenario 2": true,
+      "cp172_pending-bound.spec.ts::pending bound scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp172_pending-bound.spec.ts::pending bound",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 14405,
+        "failure": ""
+      },
+      {
+        "test_id": "cp172_pending-bound.spec.ts::pending bound scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 25172,
+        "failure": ""
+      },
+      {
+        "test_id": "cp172_pending-bound.spec.ts::pending bound scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 26323,
+        "failure": ""
+      },
+      {
+        "test_id": "cp172_pending-bound.spec.ts::pending bound scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 25247,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}
