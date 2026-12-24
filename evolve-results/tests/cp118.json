@@ -1,0 +1,66 @@
+{
+  "checkpoint": 118,
+  "checkpoint_id": "cp118_import-rates",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 9,
+  "branch": "evolve/202612111-sj/just-solve/chain9",
+  "commit_sha": "2b1530d0e082dac67e9cab1ba11d56c3b3c9cb6e",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-23T18:08:20",
+  "seconds": 92,
+  "build_log_file": "cp118.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp118_import-rates.spec.ts::import rates": true,
+      "cp118_import-rates.spec.ts::import rates scenario 1": true,
+      "cp118_import-rates.spec.ts::import rates scenario 2": false,
+      "cp118_import-rates.spec.ts::import rates scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp118_import-rates.spec.ts::import rates",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 11492,
+        "failure": ""
+      },
+      {
+        "test_id": "cp118_import-rates.spec.ts::import rates scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 17222,
+        "failure": ""
+      },
+      {
+        "test_id": "cp118_import-rates.spec.ts::import rates scenario 2",
+        "category": "functionality",
+        "passed": false,
+        "duration_ms": 26326,
+        "failure": "Error: \u001b[31mTimed out 5000ms waiting for \u001b[39m\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nLocator: getByTestId('bulk-settle-batch')\nExpected string: \u001b[32m\"\"\u001b[39m\nReceived string: \u001b[31m\"1\"\u001b[39m\nCall log:\n  \u001b[2m- expect.toHaveText with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for getByTestId('bulk-settle-batch')\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"bulk-settle-batch\">1</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"1\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"bulk-settle-batch\">1</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"1\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"bulk-settle-batch\">1</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"1\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"bulk-settle-batch\">1</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"1\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"bulk-settle-batch\">1</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"1\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"bulk-settle-batch\">1</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"1\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"bulk-settle-batch\">1</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"1\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"bulk-settle-batch\">1</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"1\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"bulk-settle-batch\">1</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"1\"\u001b[22m\n\n\n  557 |     await expect(pg_vic.getByTestId(\"rollup-settled-total\")).toHaveText(\"0.00\");\n  558 |     await expect(pg_vic.getByTestId(\"rollup-open-total\")).toHaveText(\"0.00\");\n> 559 |     await expect(pg_vic.getByTestId(\"bulk-settle-batch\")).toHaveText(\"\");\n      |                                                           ^\n  560 |     await expect(pg_vic.getByTestId(\"header-people-count\")).toHaveText(\"0\");\n  561 |     await expect(pg_vic.getByTestId(\"header-claims-DRAFT-count\")).toHaveText(\"0\");\n  562 |     await expect(pg_vic.getByTestId(\"header-claims-OPEN-count\")).toHaveText(\"0\");\n\n    at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp118_import-rates.spec.ts:559:59 | Error: \u001b[31mTimed out 5000ms waiting for \u001b[39m\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nLocator: getByTestId('bulk-settle-batch')\nExpected string: \u001b[32m\"\"\u001b[39m\nReceived string: \u001b[31m\"1\"\u001b[39m\nCall log:\n  \u001b[2m- expect.toHaveText with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for getByTestId('bulk-settle-batch')\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"bulk-settle-batch\">1</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"1\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"bulk-settle-batch\">1</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"1\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"bulk-settle-batch\">1</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"1\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"bulk-settle-batch\">1</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"1\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"bulk-settle-batch\">1</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"1\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"bulk-settle-batch\">1</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"1\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"bulk-settle-batch\">1</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"1\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"bulk-settle-batch\">1</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"1\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"bulk-settle-batch\">1</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"1\"\u001b[22m\n"
+      },
+      {
+        "test_id": "cp118_import-rates.spec.ts::import rates scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 13095,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

@@ -1,0 +1,78 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp184-1fzlv7im
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202612111-sj/testing/.run/pw-artifacts  (attempt 1, exit 1)
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › cp184_hold-leaves-claimed.spec.ts:6:7 › hold leaves claimed › hold leaves claimed (5.0s)
+  ✘  2 [chromium] › cp184_hold-leaves-claimed.spec.ts:107:7 › hold leaves claimed › hold leaves claimed scenario 1 (23.9s)
+  ✘  3 [chromium] › cp184_hold-leaves-claimed.spec.ts:720:7 › hold leaves claimed › hold leaves claimed scenario 2 (13.4s)
+  ✓  4 [chromium] › cp184_hold-leaves-claimed.spec.ts:1441:7 › hold leaves claimed › hold leaves claimed scenario 3 (21.4s)
+
+
+  1) [chromium] › cp184_hold-leaves-claimed.spec.ts:107:7 › hold leaves claimed › hold leaves claimed scenario 1 
+
+    Error: [31mTimed out 5000ms waiting for [39m[2mexpect([22m[31mlocator[39m[2m).[22mtoHaveText[2m([22m[32mexpected[39m[2m)[22m
+
+    Locator: getByTestId('claim-row-10').getByTestId('claim-number')
+    Expected string: [32m"FY2026-[7m4[27m"[39m
+    Received string: [31m"FY2026-[7m3[27m"[39m
+    Call log:
+      [2m- expect.toHaveText with timeout 5000ms[22m
+    [2m  - waiting for getByTestId('claim-row-10').getByTestId('claim-number')[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-3</span>[22m
+    [2m  -   unexpected value "FY2026-3"[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-3</span>[22m
+    [2m  -   unexpected value "FY2026-3"[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-3</span>[22m
+    [2m  -   unexpected value "FY2026-3"[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-3</span>[22m
+    [2m  -   unexpected value "FY2026-3"[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-3</span>[22m
+    [2m  -   unexpected value "FY2026-3"[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-3</span>[22m
+    [2m  -   unexpected value "FY2026-3"[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-3</span>[22m
+    [2m  -   unexpected value "FY2026-3"[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-3</span>[22m
+    [2m  -   unexpected value "FY2026-3"[22m
+    [2m  -   locator resolved to <span data-testid="claim-number">FY2026-3</span>[22m
+    [2m  -   unexpected value "FY2026-3"[22m
+
+
+      293 |     await expect(pg_vic.getByTestId("claim-row-" + c_dot_5).getByTestId("claim-due")).toHaveText("3.42");
+      294 |     await expect(pg_vic.getByTestId("claim-row-" + c_dot_5).getByTestId("claim-status")).toHaveText("OPEN");
+    > 295 |     await expect(pg_vic.getByTestId("claim-row-" + c_dot_5).getByTestId("claim-number")).toHaveText("FY2026-4");
+          |                                                                                          ^
+      296 |     await expect(pg_vic.getByTestId("claim-row-" + c_dot_5).getByTestId("claim-opened-by")).toHaveText("vic");
+      297 |     await expect(pg_vic.getByTestId("claim-row-" + c_dot_5).getByTestId("claim-stated")).toHaveText("no");
+      298 |     await expect(pg_vic.getByTestId("claim-row-" + c_dot_5).getByTestId("claim-period")).toHaveText("2026-05");
+
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp184_hold-leaves-claimed.spec.ts:295:90
+
+  2) [chromium] › cp184_hold-leaves-claimed.spec.ts:720:7 › hold leaves claimed › hold leaves claimed scenario 2 
+
+    Error: [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32mtrue[39m
+    Received: [31mfalse[39m
+
+      835 |     expect(await ui.setRate(pg_uma, {"grade": "C", "pct": "12.50"})).toBe(true);
+      836 |     await ui.refresh(pg_vic);
+    > 837 |     expect(await ui.waive(pg_vic, c_ben_0)).toBe(true);
+          |                                             ^
+      838 |     expect(await ui.addComment(pg_vic, c_ben_0, "see note")).toBe(true);
+      839 |     await ui.setAsOf(pg_vic, "2026-02-25");
+      840 |     await ui.refresh(pg_vic);
+
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp184_hold-leaves-claimed.spec.ts:837:45
+
+  2 failed
+    [chromium] › cp184_hold-leaves-claimed.spec.ts:107:7 › hold leaves claimed › hold leaves claimed scenario 1 
+    [chromium] › cp184_hold-leaves-claimed.spec.ts:720:7 › hold leaves claimed › hold leaves claimed scenario 2 
+  2 passed (1.1m)

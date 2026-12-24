@@ -1,0 +1,60 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp118-jxnx6ki4
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202612111-sj/testing/.run/pw-artifacts  (attempt 1, exit 1)
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › cp118_import-rates.spec.ts:6:7 › import rates › import rates (11.5s)
+  ✓  2 [chromium] › cp118_import-rates.spec.ts:91:7 › import rates › import rates scenario 1 (17.2s)
+  ✘  3 [chromium] › cp118_import-rates.spec.ts:433:7 › import rates › import rates scenario 2 (26.3s)
+  ✓  4 [chromium] › cp118_import-rates.spec.ts:870:7 › import rates › import rates scenario 3 (13.1s)
+
+
+  1) [chromium] › cp118_import-rates.spec.ts:433:7 › import rates › import rates scenario 2 ────────
+
+    Error: [31mTimed out 5000ms waiting for [39m[2mexpect([22m[31mlocator[39m[2m).[22mtoHaveText[2m([22m[32mexpected[39m[2m)[22m
+
+    Locator: getByTestId('bulk-settle-batch')
+    Expected string: [32m""[39m
+    Received string: [31m"1"[39m
+    Call log:
+      [2m- expect.toHaveText with timeout 5000ms[22m
+    [2m  - waiting for getByTestId('bulk-settle-batch')[22m
+    [2m  -   locator resolved to <strong data-testid="bulk-settle-batch">1</strong>[22m
+    [2m  -   unexpected value "1"[22m
+    [2m  -   locator resolved to <strong data-testid="bulk-settle-batch">1</strong>[22m
+    [2m  -   unexpected value "1"[22m
+    [2m  -   locator resolved to <strong data-testid="bulk-settle-batch">1</strong>[22m
+    [2m  -   unexpected value "1"[22m
+    [2m  -   locator resolved to <strong data-testid="bulk-settle-batch">1</strong>[22m
+    [2m  -   unexpected value "1"[22m
+    [2m  -   locator resolved to <strong data-testid="bulk-settle-batch">1</strong>[22m
+    [2m  -   unexpected value "1"[22m
+    [2m  -   locator resolved to <strong data-testid="bulk-settle-batch">1</strong>[22m
+    [2m  -   unexpected value "1"[22m
+    [2m  -   locator resolved to <strong data-testid="bulk-settle-batch">1</strong>[22m
+    [2m  -   unexpected value "1"[22m
+    [2m  -   locator resolved to <strong data-testid="bulk-settle-batch">1</strong>[22m
+    [2m  -   unexpected value "1"[22m
+    [2m  -   locator resolved to <strong data-testid="bulk-settle-batch">1</strong>[22m
+    [2m  -   unexpected value "1"[22m
+
+
+      557 |     await expect(pg_vic.getByTestId("rollup-settled-total")).toHaveText("0.00");
+      558 |     await expect(pg_vic.getByTestId("rollup-open-total")).toHaveText("0.00");
+    > 559 |     await expect(pg_vic.getByTestId("bulk-settle-batch")).toHaveText("");
+          |                                                           ^
+      560 |     await expect(pg_vic.getByTestId("header-people-count")).toHaveText("0");
+      561 |     await expect(pg_vic.getByTestId("header-claims-DRAFT-count")).toHaveText("0");
+      562 |     await expect(pg_vic.getByTestId("header-claims-OPEN-count")).toHaveText("0");
+
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp118_import-rates.spec.ts:559:59
+
+  1 failed
+    [chromium] › cp118_import-rates.spec.ts:433:7 › import rates › import rates scenario 2 ─────────
+  3 passed (1.2m)

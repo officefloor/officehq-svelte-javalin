@@ -1,0 +1,39 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp87-ddoxnsam
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202612111-sj/testing/.run/pw-artifacts  (attempt 1, exit 1)
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › cp87_external-reference.spec.ts:6:7 › external reference › external reference (9.4s)
+  ✓  2 [chromium] › cp87_external-reference.spec.ts:77:7 › external reference › external reference scenario 1 (11.2s)
+  ✓  3 [chromium] › cp87_external-reference.spec.ts:364:7 › external reference › external reference scenario 2 (14.6s)
+  ✘  4 [chromium] › cp87_external-reference.spec.ts:785:7 › external reference › external reference scenario 3 (19.6s)
+
+
+  1) [chromium] › cp87_external-reference.spec.ts:785:7 › external reference › external reference scenario 3 
+
+    Error: [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32mfalse[39m
+    Received: [31mtrue[39m
+
+      867 |     await expect(pg_wes.getByTestId("header-overdue-total")).toHaveText("0.00");
+      868 |     expect(await ui.quickAdd(pg_wes, {"name": "Ada", "amount": "10.35"})).toBeNull();
+    > 869 |     expect(await ui.editClaim(pg_wes, c_ada_0, {"amount": "0.04"})).toBe(false);
+          |                                                                     ^
+      870 |     expect(await ui.addClaim(pg_wes, p_cam, {"amount": "12.50", "ref": " r-1 "})).toBeNull();
+      871 |     expect(await ui.setRate(pg_wes, {"grade": "A", "pct": "20.00", "from": "2026-03-16"})).toBe(true);
+      872 |     expect(await ui.statement(pg_wes, p_cam)).toBe(true);
+
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp87_external-reference.spec.ts:869:69
+
+  Slow test file: [chromium] › cp87_external-reference.spec.ts (54.7s)
+  Consider splitting slow test files to speed up parallel execution
+  1 failed
+    [chromium] › cp87_external-reference.spec.ts:785:7 › external reference › external reference scenario 3 
+  3 passed (55.9s)

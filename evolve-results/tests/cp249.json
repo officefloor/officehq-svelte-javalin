@@ -1,0 +1,66 @@
+{
+  "checkpoint": 249,
+  "checkpoint_id": "cp249_policy-viewer",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 9,
+  "branch": "evolve/202612111-sj/just-solve/chain9",
+  "commit_sha": "46d4d31b906672a6adf546ef319c72293358f695",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-24T10:04:54",
+  "seconds": 81,
+  "build_log_file": "cp249.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp249_policy-viewer.spec.ts::policy viewer": true,
+      "cp249_policy-viewer.spec.ts::policy viewer scenario 1": true,
+      "cp249_policy-viewer.spec.ts::policy viewer scenario 2": true,
+      "cp249_policy-viewer.spec.ts::policy viewer scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp249_policy-viewer.spec.ts::policy viewer",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 9097,
+        "failure": ""
+      },
+      {
+        "test_id": "cp249_policy-viewer.spec.ts::policy viewer scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 12873,
+        "failure": ""
+      },
+      {
+        "test_id": "cp249_policy-viewer.spec.ts::policy viewer scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 18353,
+        "failure": ""
+      },
+      {
+        "test_id": "cp249_policy-viewer.spec.ts::policy viewer scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 15247,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

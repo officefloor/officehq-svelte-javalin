@@ -1,0 +1,66 @@
+{
+  "checkpoint": 221,
+  "checkpoint_id": "cp221_watched-total",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 9,
+  "branch": "evolve/202612111-sj/just-solve/chain9",
+  "commit_sha": "e458f256bb7ffd1737d0e8b03f08d1b9602e4090",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-24T06:33:48",
+  "seconds": 80,
+  "build_log_file": "cp221.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp221_watched-total.spec.ts::watched total": true,
+      "cp221_watched-total.spec.ts::watched total scenario 1": true,
+      "cp221_watched-total.spec.ts::watched total scenario 2": true,
+      "cp221_watched-total.spec.ts::watched total scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp221_watched-total.spec.ts::watched total",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 5146,
+        "failure": ""
+      },
+      {
+        "test_id": "cp221_watched-total.spec.ts::watched total scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 24708,
+        "failure": ""
+      },
+      {
+        "test_id": "cp221_watched-total.spec.ts::watched total scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 14444,
+        "failure": ""
+      },
+      {
+        "test_id": "cp221_watched-total.spec.ts::watched total scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 11396,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

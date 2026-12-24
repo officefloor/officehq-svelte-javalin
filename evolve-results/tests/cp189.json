@@ -1,0 +1,66 @@
+{
+  "checkpoint": 189,
+  "checkpoint_id": "cp189_default-grade",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 9,
+  "branch": "evolve/202612111-sj/just-solve/chain9",
+  "commit_sha": "a6ac2b4740eaa0b7bbc43b2e24196954641849b2",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-24T01:05:02",
+  "seconds": 91,
+  "build_log_file": "cp189.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp189_default-grade.spec.ts::default grade": true,
+      "cp189_default-grade.spec.ts::default grade scenario 1": true,
+      "cp189_default-grade.spec.ts::default grade scenario 2": true,
+      "cp189_default-grade.spec.ts::default grade scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp189_default-grade.spec.ts::default grade",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 5971,
+        "failure": ""
+      },
+      {
+        "test_id": "cp189_default-grade.spec.ts::default grade scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 18446,
+        "failure": ""
+      },
+      {
+        "test_id": "cp189_default-grade.spec.ts::default grade scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 19322,
+        "failure": ""
+      },
+      {
+        "test_id": "cp189_default-grade.spec.ts::default grade scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 22376,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}
