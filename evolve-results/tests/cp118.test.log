@@ -1,9 +1,19 @@
 $ bin/build  (attempt 1)
-[ERROR] Failed to execute goal com.github.eirslett:frontend-maven-plugin:1.15.1:npm (npm-ci) on project officehq-app: Failed to run task: 'npm ci' failed. org.apache.commons.exec.ExecuteException: Process exited with an error: 139 (Exit value: 139) -> [Help 1]
-[ERROR] 
-[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
-[ERROR] Re-run Maven using the -X switch to enable full debug logging.
-[ERROR] 
-[ERROR] For more information about the errors and possible solutions, please read the following articles:
-[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException
-Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp118-j7i_cqql
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp118-ww39ghy1
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202612111-sj/testing/.run/pw-artifacts  (attempt 1, exit 0)
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › cp118_import-rates.spec.ts:6:7 › import rates › import rates (11.8s)
+  ✓  2 [chromium] › cp118_import-rates.spec.ts:91:7 › import rates › import rates scenario 1 (18.1s)
+  ✓  3 [chromium] › cp118_import-rates.spec.ts:433:7 › import rates › import rates scenario 2 (23.6s)
+  ✓  4 [chromium] › cp118_import-rates.spec.ts:870:7 › import rates › import rates scenario 3 (13.8s)
+
+  Slow test file: [chromium] › cp118_import-rates.spec.ts (1.1m)
+  Consider splitting slow test files to speed up parallel execution
+  4 passed (1.1m)

@@ -11,8 +11,8 @@
   "harness_dirty": [],
   "workers": 3,
   "port": 3009,
-  "started_at": "2026-12-13T07:03:13",
-  "seconds": 87,
+  "started_at": "2026-12-25T19:39:23",
+  "seconds": 93,
   "build_log_file": "cp178.test.log",
   "replaced_tests": [],
   "tests": {
@@ -32,28 +32,28 @@
         "test_id": "cp178_steward-dashboard.spec.ts::steward dashboard",
         "category": "functionality",
         "passed": true,
-        "duration_ms": 6260,
+        "duration_ms": 5976,
         "failure": ""
       },
       {
         "test_id": "cp178_steward-dashboard.spec.ts::steward dashboard scenario 1",
         "category": "functionality",
         "passed": true,
-        "duration_ms": 23516,
+        "duration_ms": 23064,
         "failure": ""
       },
       {
         "test_id": "cp178_steward-dashboard.spec.ts::steward dashboard scenario 2",
         "category": "functionality",
         "passed": true,
-        "duration_ms": 19834,
+        "duration_ms": 17442,
         "failure": ""
       },
       {
         "test_id": "cp178_steward-dashboard.spec.ts::steward dashboard scenario 3",
         "category": "functionality",
         "passed": false,
-        "duration_ms": 20807,
+        "duration_ms": 20422,
         "failure": "Error: \u001b[31mTimed out 5000ms waiting for \u001b[39m\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nLocator: getByTestId('rate-current-A')\nExpected string: \u001b[32m\"12.50\"\u001b[39m\nReceived string: \u001b[31m\"n/a\"\u001b[39m\nCall log:\n  \u001b[2m- expect.toHaveText with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for getByTestId('rate-current-A')\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"rate-current-A\">n/a</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"rate-current-A\">n/a</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"rate-current-A\">n/a</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"rate-current-A\">n/a</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"rate-current-A\">n/a</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"rate-current-A\">n/a</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"rate-current-A\">n/a</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"rate-current-A\">n/a</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"rate-current-A\">n/a</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\n\n  1169 |     await expect(pg_uma.getByTestId(\"period-row-P2\").getByTestId(\"period-fy\")).toHaveText(\"FY2025\");\n  1170 |     await expect(pg_uma.getByTestId(\"period-row-P2\").getByTestId(\"period-cap\")).toHaveText(\"\");\n> 1171 |     await expect(pg_uma.getByTestId(\"rate-current-A\")).toHaveText(\"12.50\");\n       |                                                        ^\n  1172 |     await expect(pg_uma.getByTestId(\"rate-current-B\")).toHaveText(\"7.50\");\n  1173 |     await expect(pg_uma.getByTestId(\"rate-current-C\")).toHaveText(\"20.00\");\n  1174 |     await expect(pg_uma.getByTestId(\"summary-grade-A-count\")).toHaveText(\"0\");\n\n    at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp178_steward-dashboard.spec.ts:1171:56 | Error: \u001b[31mTimed out 5000ms waiting for \u001b[39m\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nLocator: getByTestId('rate-current-A')\nExpected string: \u001b[32m\"12.50\"\u001b[39m\nReceived string: \u001b[31m\"n/a\"\u001b[39m\nCall log:\n  \u001b[2m- expect.toHaveText with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for getByTestId('rate-current-A')\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"rate-current-A\">n/a</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"rate-current-A\">n/a</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"rate-current-A\">n/a</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"rate-current-A\">n/a</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"rate-current-A\">n/a</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"rate-current-A\">n/a</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"rate-current-A\">n/a</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"rate-current-A\">n/a</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n\u001b[2m  -   locator resolved to <strong data-testid=\"rate-current-A\">n/a</strong>\u001b[22m\n\u001b[2m  -   unexpected value \"n/a\"\u001b[22m\n"
       }
     ],
