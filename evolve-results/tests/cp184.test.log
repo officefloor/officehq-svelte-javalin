@@ -1,5 +1,5 @@
 $ bin/build  (attempt 1)
-Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp184-1fzlv7im
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp184-uyg0x4g2
 
 $ npm ci --silent (cwd e2e)
 
@@ -9,10 +9,10 @@ $ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-
 
 Running 4 tests using 1 worker
 
-  ✓  1 [chromium] › cp184_hold-leaves-claimed.spec.ts:6:7 › hold leaves claimed › hold leaves claimed (5.0s)
-  ✘  2 [chromium] › cp184_hold-leaves-claimed.spec.ts:107:7 › hold leaves claimed › hold leaves claimed scenario 1 (23.9s)
-  ✘  3 [chromium] › cp184_hold-leaves-claimed.spec.ts:720:7 › hold leaves claimed › hold leaves claimed scenario 2 (13.4s)
-  ✓  4 [chromium] › cp184_hold-leaves-claimed.spec.ts:1441:7 › hold leaves claimed › hold leaves claimed scenario 3 (21.4s)
+  ✓  1 [chromium] › cp184_hold-leaves-claimed.spec.ts:6:7 › hold leaves claimed › hold leaves claimed (5.2s)
+  ✘  2 [chromium] › cp184_hold-leaves-claimed.spec.ts:107:7 › hold leaves claimed › hold leaves claimed scenario 1 (23.8s)
+  ✘  3 [chromium] › cp184_hold-leaves-claimed.spec.ts:720:7 › hold leaves claimed › hold leaves claimed scenario 2 (13.3s)
+  ✓  4 [chromium] › cp184_hold-leaves-claimed.spec.ts:1441:7 › hold leaves claimed › hold leaves claimed scenario 3 (21.1s)
 
 
   1) [chromium] › cp184_hold-leaves-claimed.spec.ts:107:7 › hold leaves claimed › hold leaves claimed scenario 1 

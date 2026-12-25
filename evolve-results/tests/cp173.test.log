@@ -1,5 +1,5 @@
 $ bin/build  (attempt 1)
-Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp173-6eua2dwy
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp173-tmqpzvhi
 
 $ npm ci --silent (cwd e2e)
 
@@ -10,9 +10,9 @@ $ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-
 Running 4 tests using 1 worker
 
   ✓  1 [chromium] › cp173_opening-balances.spec.ts:6:7 › opening balances › opening balances (12.4s)
-  ✓  2 [chromium] › cp173_opening-balances.spec.ts:84:7 › opening balances › opening balances scenario 1 (18.5s)
-  ✘  3 [chromium] › cp173_opening-balances.spec.ts:638:7 › opening balances › opening balances scenario 2 (20.7s)
-  ✓  4 [chromium] › cp173_opening-balances.spec.ts:992:7 › opening balances › opening balances scenario 3 (25.7s)
+  ✓  2 [chromium] › cp173_opening-balances.spec.ts:84:7 › opening balances › opening balances scenario 1 (18.6s)
+  ✘  3 [chromium] › cp173_opening-balances.spec.ts:638:7 › opening balances › opening balances scenario 2 (20.9s)
+  ✓  4 [chromium] › cp173_opening-balances.spec.ts:992:7 › opening balances › opening balances scenario 3 (26.0s)
 
 
   1) [chromium] › cp173_opening-balances.spec.ts:638:7 › opening balances › opening balances scenario 2 

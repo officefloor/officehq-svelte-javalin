@@ -1,5 +1,5 @@
 $ bin/build  (attempt 1)
-Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp118-jxnx6ki4
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp118-ygze1vku
 
 $ npm ci --silent (cwd e2e)
 
@@ -9,10 +9,10 @@ $ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-
 
 Running 4 tests using 1 worker
 
-  ✓  1 [chromium] › cp118_import-rates.spec.ts:6:7 › import rates › import rates (11.5s)
-  ✓  2 [chromium] › cp118_import-rates.spec.ts:91:7 › import rates › import rates scenario 1 (17.2s)
+  ✓  1 [chromium] › cp118_import-rates.spec.ts:6:7 › import rates › import rates (9.5s)
+  ✓  2 [chromium] › cp118_import-rates.spec.ts:91:7 › import rates › import rates scenario 1 (17.0s)
   ✘  3 [chromium] › cp118_import-rates.spec.ts:433:7 › import rates › import rates scenario 2 (26.3s)
-  ✓  4 [chromium] › cp118_import-rates.spec.ts:870:7 › import rates › import rates scenario 3 (13.1s)
+  ✓  4 [chromium] › cp118_import-rates.spec.ts:870:7 › import rates › import rates scenario 3 (12.8s)
 
 
   1) [chromium] › cp118_import-rates.spec.ts:433:7 › import rates › import rates scenario 2 ────────
@@ -57,4 +57,4 @@ Running 4 tests using 1 worker
 
   1 failed
     [chromium] › cp118_import-rates.spec.ts:433:7 › import rates › import rates scenario 2 ─────────
-  3 passed (1.2m)
+  3 passed (1.1m)

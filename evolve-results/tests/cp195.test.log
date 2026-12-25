@@ -1,5 +1,5 @@
 $ bin/build  (attempt 1)
-Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp195-lcldkfyu
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp195-k8ylnp5b
 
 $ npm ci --silent (cwd e2e)
 
@@ -10,9 +10,9 @@ $ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-
 Running 4 tests using 1 worker
 
   ✓  1 [chromium] › cp195_statement-export.spec.ts:6:7 › statement export › statement export (3.6s)
-  ✓  2 [chromium] › cp195_statement-export.spec.ts:28:7 › statement export › statement export scenario 1 (27.0s)
-  ✓  3 [chromium] › cp195_statement-export.spec.ts:662:7 › statement export › statement export scenario 2 (17.0s)
-  ✘  4 [chromium] › cp195_statement-export.spec.ts:1136:7 › statement export › statement export scenario 3 (19.0s)
+  ✓  2 [chromium] › cp195_statement-export.spec.ts:28:7 › statement export › statement export scenario 1 (24.8s)
+  ✓  3 [chromium] › cp195_statement-export.spec.ts:662:7 › statement export › statement export scenario 2 (16.6s)
+  ✘  4 [chromium] › cp195_statement-export.spec.ts:1136:7 › statement export › statement export scenario 3 (18.8s)
 
 
   1) [chromium] › cp195_statement-export.spec.ts:1136:7 › statement export › statement export scenario 3 

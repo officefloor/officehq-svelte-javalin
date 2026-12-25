@@ -11,8 +11,8 @@
   "harness_dirty": [],
   "workers": 3,
   "port": 3009,
-  "started_at": "2026-12-24T00:56:50",
-  "seconds": 90,
+  "started_at": "2026-12-25T22:02:40",
+  "seconds": 91,
   "build_log_file": "cp184.test.log",
   "replaced_tests": [
     "cp101_audit-viewer.spec.ts::audit viewer",
@@ -120,28 +120,28 @@
         "test_id": "cp184_hold-leaves-claimed.spec.ts::hold leaves claimed",
         "category": "functionality",
         "passed": true,
-        "duration_ms": 5000,
+        "duration_ms": 5181,
         "failure": ""
       },
       {
         "test_id": "cp184_hold-leaves-claimed.spec.ts::hold leaves claimed scenario 1",
         "category": "functionality",
         "passed": false,
-        "duration_ms": 23871,
+        "duration_ms": 23753,
         "failure": "Error: \u001b[31mTimed out 5000ms waiting for \u001b[39m\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nLocator: getByTestId('claim-row-10').getByTestId('claim-number')\nExpected string: \u001b[32m\"FY2026-\u001b[7m4\u001b[27m\"\u001b[39m\nReceived string: \u001b[31m\"FY2026-\u001b[7m3\u001b[27m\"\u001b[39m\nCall log:\n  \u001b[2m- expect.toHaveText with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for getByTestId('claim-row-10').getByTestId('claim-number')\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"claim-number\">FY2026-3</span>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-3\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"claim-number\">FY2026-3</span>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-3\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"claim-number\">FY2026-3</span>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-3\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"claim-number\">FY2026-3</span>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-3\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"claim-number\">FY2026-3</span>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-3\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"claim-number\">FY2026-3</span>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-3\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"claim-number\">FY2026-3</span>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-3\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"claim-number\">FY2026-3</span>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-3\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"claim-number\">FY2026-3</span>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-3\"\u001b[22m\n\n\n  293 |     await expect(pg_vic.getByTestId(\"claim-row-\" + c_dot_5).getByTestId(\"claim-due\")).toHaveText(\"3.42\");\n  294 |     await expect(pg_vic.getByTestId(\"claim-row-\" + c_dot_5).getByTestId(\"claim-status\")).toHaveText(\"OPEN\");\n> 295 |     await expect(pg_vic.getByTestId(\"claim-row-\" + c_dot_5).getByTestId(\"claim-number\")).toHaveText(\"FY2026-4\");\n      |                                                                                          ^\n  296 |     await expect(pg_vic.getByTestId(\"claim-row-\" + c_dot_5).getByTestId(\"claim-opened-by\")).toHaveText(\"vic\");\n  297 |     await expect(pg_vic.getByTestId(\"claim-row-\" + c_dot_5).getByTestId(\"claim-stated\")).toHaveText(\"no\");\n  298 |     await expect(pg_vic.getByTestId(\"claim-row-\" + c_dot_5).getByTestId(\"claim-period\")).toHaveText(\"2026-05\");\n\n    at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp184_hold-leaves-claimed.spec.ts:295:90 | Error: \u001b[31mTimed out 5000ms waiting for \u001b[39m\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nLocator: getByTestId('claim-row-10').getByTestId('claim-number')\nExpected string: \u001b[32m\"FY2026-\u001b[7m4\u001b[27m\"\u001b[39m\nReceived string: \u001b[31m\"FY2026-\u001b[7m3\u001b[27m\"\u001b[39m\nCall log:\n  \u001b[2m- expect.toHaveText with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for getByTestId('claim-row-10').getByTestId('claim-number')\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"claim-number\">FY2026-3</span>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-3\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"claim-number\">FY2026-3</span>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-3\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"claim-number\">FY2026-3</span>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-3\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"claim-number\">FY2026-3</span>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-3\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"claim-number\">FY2026-3</span>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-3\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"claim-number\">FY2026-3</span>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-3\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"claim-number\">FY2026-3</span>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-3\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"claim-number\">FY2026-3</span>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-3\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"claim-number\">FY2026-3</span>\u001b[22m\n\u001b[2m  -   unexpected value \"FY2026-3\"\u001b[22m\n"
       },
       {
         "test_id": "cp184_hold-leaves-claimed.spec.ts::hold leaves claimed scenario 2",
         "category": "functionality",
         "passed": false,
-        "duration_ms": 13378,
+        "duration_ms": 13313,
         "failure": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m\n\n  835 |     expect(await ui.setRate(pg_uma, {\"grade\": \"C\", \"pct\": \"12.50\"})).toBe(true);\n  836 |     await ui.refresh(pg_vic);\n> 837 |     expect(await ui.waive(pg_vic, c_ben_0)).toBe(true);\n      |                                             ^\n  838 |     expect(await ui.addComment(pg_vic, c_ben_0, \"see note\")).toBe(true);\n  839 |     await ui.setAsOf(pg_vic, \"2026-02-25\");\n  840 |     await ui.refresh(pg_vic);\n\n    at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp184_hold-leaves-claimed.spec.ts:837:45 | Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32mtrue\u001b[39m\nReceived: \u001b[31mfalse\u001b[39m"
       },
       {
         "test_id": "cp184_hold-leaves-claimed.spec.ts::hold leaves claimed scenario 3",
         "category": "functionality",
         "passed": true,
-        "duration_ms": 21384,
+        "duration_ms": 21081,
         "failure": ""
       }
     ],
