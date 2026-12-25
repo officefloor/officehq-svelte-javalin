@@ -1,0 +1,63 @@
+$ bin/build  (attempt 1)
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp245-5e_3ax88
+
+$ npm ci --silent (cwd e2e)
+
+$ npx playwright install chromium (cwd e2e)
+
+$ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-work/runs/202612111-sj/testing/.run/pw-artifacts  (attempt 1, exit 1)
+
+Running 4 tests using 1 worker
+
+  ✓  1 [chromium] › cp245_rate-withdraw.spec.ts:6:7 › rate withdraw › rate withdraw (6.7s)
+  ✓  2 [chromium] › cp245_rate-withdraw.spec.ts:98:7 › rate withdraw › rate withdraw scenario 1 (19.3s)
+  ✘  3 [chromium] › cp245_rate-withdraw.spec.ts:541:7 › rate withdraw › rate withdraw scenario 2 (23.1s)
+  ✓  4 [chromium] › cp245_rate-withdraw.spec.ts:1174:7 › rate withdraw › rate withdraw scenario 3 (30.5s)
+
+
+  1) [chromium] › cp245_rate-withdraw.spec.ts:541:7 › rate withdraw › rate withdraw scenario 2 ─────
+
+    Error: [31mTimed out 5000ms waiting for [39m[2mexpect([22m[31mlocator[39m[2m).[22mtoHaveText[2m([22m[32mexpected[39m[2m)[22m
+
+    Locator: getByTestId('person-row-7').getByTestId('person-timeline-line')
+    [32m- Expected  - 2[39m
+    [31m+ Received  + 2[39m
+
+    [2m  Array [[22m
+    [31m+   "2026-03-01 claim 99.95 DRAFT",[39m
+    [31m+   "2026-03-01 claim 4.00 DRAFT",[39m
+    [2m    "2026-03-01 claim 0.40 OPEN",[22m
+    [2m    "2026-03-01 claim 3.33 OPEN",[22m
+    [32m-   "2026-03-01 claim 4.00 DRAFT",[39m
+    [32m-   "2026-03-01 claim 99.95 DRAFT",[39m
+    [2m    "2026-03-01 hold to 2026-03-09",[22m
+    [2m    "2026-03-15 claim 0.40 OPEN",[22m
+    [2m    "2026-03-28 claim 4.00 DRAFT",[22m
+    [2m  ][22m
+    Call log:
+      [2m- expect.toHaveText with timeout 5000ms[22m
+    [2m  - waiting for getByTestId('person-row-7').getByTestId('person-timeline-line')[22m
+    [2m  -   locator resolved to 7 elements[22m
+    [2m  -   locator resolved to 7 elements[22m
+    [2m  -   locator resolved to 7 elements[22m
+    [2m  -   locator resolved to 7 elements[22m
+    [2m  -   locator resolved to 7 elements[22m
+    [2m  -   locator resolved to 7 elements[22m
+    [2m  -   locator resolved to 7 elements[22m
+    [2m  -   locator resolved to 7 elements[22m
+    [2m  -   locator resolved to 7 elements[22m
+
+
+      765 |     await expect(pg_uma.getByTestId("person-row-" + p_fay).getByTestId("person-score")).toHaveText("0");
+      766 |     await expect(pg_uma.getByTestId("person-row-" + p_fay).getByTestId("person-band")).toHaveText("");
+    > 767 |     await expect(pg_uma.getByTestId("person-row-" + p_fay).getByTestId("person-timeline-line")).toHaveText(["2026-03-01 claim 0.40 OPEN", "2026-03-01 claim 3.33 OPEN", "2026-03-01 claim 4.00 DRAFT", "2026-03-01 claim 99.95 DRAFT", "2026-03-01 hold to 2026-03-09", "2026-03-15 claim 0.40 OPEN", "2026-03-28 claim 4.00 DRAFT"]);
+          |                                                                                                 ^
+      768 |     await expect(pg_uma.getByTestId("person-row-" + p_fay).getByTestId("person-period-P1-due-total")).toHaveText("0.00");
+      769 |     await expect(pg_uma.getByTestId("person-row-" + p_fay).getByTestId("person-period-P1-carried")).toHaveText("0.00");
+      770 |     await expect(pg_uma.getByTestId("claim-row-" + c_fay_5).getByTestId("claim-amount")).toHaveText("3.33");
+
+        at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp245_rate-withdraw.spec.ts:767:97
+
+  1 failed
+    [chromium] › cp245_rate-withdraw.spec.ts:541:7 › rate withdraw › rate withdraw scenario 2 ──────
+  3 passed (1.4m)
