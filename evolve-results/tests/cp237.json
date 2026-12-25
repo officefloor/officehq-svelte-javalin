@@ -11,8 +11,8 @@
   "harness_dirty": [],
   "workers": 3,
   "port": 3009,
-  "started_at": "2026-12-21T06:50:07",
-  "seconds": 146,
+  "started_at": "2026-12-25T21:33:13",
+  "seconds": 117,
   "build_log_file": "cp237.test.log",
   "replaced_tests": [],
   "tests": {
@@ -32,28 +32,28 @@
         "test_id": "cp237_today-permission.spec.ts::today permission",
         "category": "functionality",
         "passed": true,
-        "duration_ms": 11448,
+        "duration_ms": 8589,
         "failure": ""
       },
       {
         "test_id": "cp237_today-permission.spec.ts::today permission scenario 1",
         "category": "functionality",
         "passed": true,
-        "duration_ms": 37723,
+        "duration_ms": 34047,
         "failure": ""
       },
       {
         "test_id": "cp237_today-permission.spec.ts::today permission scenario 2",
         "category": "functionality",
         "passed": true,
-        "duration_ms": 12819,
+        "duration_ms": 10881,
         "failure": ""
       },
       {
         "test_id": "cp237_today-permission.spec.ts::today permission scenario 3",
         "category": "functionality",
         "passed": false,
-        "duration_ms": 42502,
+        "duration_ms": 37717,
         "failure": "Error: \u001b[31mTimed out 5000ms waiting for \u001b[39m\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nLocator: getByTestId('pool-member-P1-10').getByTestId('pool-cut-P2')\nExpected string: \u001b[32m\"20.00\"\u001b[39m\nReceived string: \u001b[31m\"\"\u001b[39m\nCall log:\n  \u001b[2m- expect.toHaveText with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for getByTestId('pool-member-P1-10').getByTestId('pool-cut-P2')\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"pool-cut-P2\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"pool-cut-P2\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"pool-cut-P2\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"pool-cut-P2\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"pool-cut-P2\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"pool-cut-P2\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"pool-cut-P2\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"pool-cut-P2\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"pool-cut-P2\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n\n\n  1623 |     await expect(pg_wes.getByTestId(\"pool-member-P1-\" + p_ada).getByTestId(\"pool-cut\")).toHaveText(\"\");\n  1624 |     await expect(pg_wes.getByTestId(\"pool-member-P1-\" + p_ada).getByTestId(\"pool-cut-P1\")).toHaveText(\"\");\n> 1625 |     await expect(pg_wes.getByTestId(\"pool-member-P1-\" + p_ada).getByTestId(\"pool-cut-P2\")).toHaveText(\"20.00\");\n       |                                                                                            ^\n  1626 |     await expect(pg_wes.getByTestId(\"pool-member-P1-\" + p_cam).getByTestId(\"pool-share\")).toHaveText(\"40.00\");\n  1627 |     await expect(pg_wes.getByTestId(\"pool-member-P1-\" + p_cam).getByTestId(\"pool-cut\")).toHaveText(\"\");\n  1628 |     await expect(pg_wes.getByTestId(\"pool-member-P1-\" + p_cam).getByTestId(\"pool-cut-P1\")).toHaveText(\"\");\n\n    at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp237_today-permission.spec.ts:1625:92 | Error: \u001b[31mTimed out 5000ms waiting for \u001b[39m\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nLocator: getByTestId('pool-member-P1-10').getByTestId('pool-cut-P2')\nExpected string: \u001b[32m\"20.00\"\u001b[39m\nReceived string: \u001b[31m\"\"\u001b[39m\nCall log:\n  \u001b[2m- expect.toHaveText with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for getByTestId('pool-member-P1-10').getByTestId('pool-cut-P2')\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"pool-cut-P2\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"pool-cut-P2\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"pool-cut-P2\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"pool-cut-P2\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"pool-cut-P2\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"pool-cut-P2\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"pool-cut-P2\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"pool-cut-P2\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"pool-cut-P2\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n"
       }
     ],
