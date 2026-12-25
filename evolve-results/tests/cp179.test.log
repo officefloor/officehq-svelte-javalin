@@ -1,5 +1,5 @@
 $ bin/build  (attempt 1)
-Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp179-b679im4d
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp179-1yz2bjjv
 
 $ npm ci --silent (cwd e2e)
 
@@ -9,17 +9,17 @@ $ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-
 
 Running 4 tests using 1 worker
 
-  ✓  1 [chromium] › cp179_flags.spec.ts:6:7 › flags › flags (16.0s)
-  ✘  2 [chromium] › cp179_flags.spec.ts:72:7 › flags › flags scenario 1 (33.1s)
-  ✓  3 [chromium] › cp179_flags.spec.ts:527:7 › flags › flags scenario 2 (19.5s)
-  ✘  4 [chromium] › cp179_flags.spec.ts:927:7 › flags › flags scenario 3 (20.5s)
+  ✓  1 [chromium] › cp179_flags.spec.ts:6:7 › flags › flags (12.8s)
+  ✘  2 [chromium] › cp179_flags.spec.ts:72:7 › flags › flags scenario 1 (32.4s)
+  ✓  3 [chromium] › cp179_flags.spec.ts:527:7 › flags › flags scenario 2 (15.5s)
+  ✘  4 [chromium] › cp179_flags.spec.ts:927:7 › flags › flags scenario 3 (15.3s)
 
 
   1) [chromium] › cp179_flags.spec.ts:72:7 › flags › flags scenario 1 ──────────────────────────────
 
     Error: audit line 33
-      expected: PERSON_EDITED sheet=smxt94voudffm by=uma name=Ben grade=A terms=20
-      actual:   PERSON_EDITED sheet=smxt94voudffm by=uma name=Ben grade=A
+      expected: PERSON_EDITED sheet=smy30d5sl3hrv by=uma name=Ben grade=A terms=20
+      actual:   PERSON_EDITED sheet=smy30d5sl3hrv by=uma name=Ben grade=A
 
     [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
 
@@ -83,4 +83,4 @@ Running 4 tests using 1 worker
   2 failed
     [chromium] › cp179_flags.spec.ts:72:7 › flags › flags scenario 1 ───────────────────────────────
     [chromium] › cp179_flags.spec.ts:927:7 › flags › flags scenario 3 ──────────────────────────────
-  2 passed (1.5m)
+  2 passed (1.3m)
