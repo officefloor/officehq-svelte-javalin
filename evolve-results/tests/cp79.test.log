@@ -1,5 +1,5 @@
 $ bin/build  (attempt 1)
-Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp79-2blul3bi
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp79-1856a28b
 
 $ npm ci --silent (cwd e2e)
 
@@ -9,10 +9,10 @@ $ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-
 
 Running 4 tests using 1 worker
 
-  ✓  1 [chromium] › cp79_entry-date.spec.ts:6:7 › entry date › entry date (10.7s)
-  ✘  2 [chromium] › cp79_entry-date.spec.ts:94:7 › entry date › entry date scenario 1 (18.3s)
-  ✘  3 [chromium] › cp79_entry-date.spec.ts:357:7 › entry date › entry date scenario 2 (14.2s)
-  ✓  4 [chromium] › cp79_entry-date.spec.ts:699:7 › entry date › entry date scenario 3 (17.3s)
+  ✓  1 [chromium] › cp79_entry-date.spec.ts:6:7 › entry date › entry date (9.2s)
+  ✘  2 [chromium] › cp79_entry-date.spec.ts:94:7 › entry date › entry date scenario 1 (20.4s)
+  ✘  3 [chromium] › cp79_entry-date.spec.ts:357:7 › entry date › entry date scenario 2 (14.4s)
+  ✓  4 [chromium] › cp79_entry-date.spec.ts:699:7 › entry date › entry date scenario 3 (17.4s)
 
 
   1) [chromium] › cp79_entry-date.spec.ts:94:7 › entry date › entry date scenario 1 ────────────────

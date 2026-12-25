@@ -11,22 +11,56 @@
   "harness_dirty": [],
   "workers": 3,
   "port": 3009,
-  "started_at": "2026-12-13T22:40:13",
-  "seconds": 28,
+  "started_at": "2026-12-25T19:47:41",
+  "seconds": 69,
   "build_log_file": "cp59.test.log",
   "replaced_tests": [],
   "tests": {
     "gated": true,
     "scope": "checkpoint",
-    "build_ok": false,
-    "build_output": "Symbol: '' count 0#\n# A fatal error has been detected by the Java Runtime Environment:\n#\n#  Internal Error (symbol.cpp:335), pid=4084268, tid=4085993\n#  fatal error: refcount underflow\n#\n# JRE version: OpenJDK Runtime Environment (17.0.21.1+2) (build 17.0.21.1+2-1-26.04.1-Ubuntu)\n# Java VM: OpenJDK 64-Bit Server VM (17.0.21.1+2-1-26.04.1-Ubuntu, mixed mode, sharing, tiered, compressed oops, compressed class ptrs, g1 gc, linux-amd64)\n# Problematic frame:\n# V  [libjvm.so+0xec05bf]  Symbol::decrement_refcount()+0xaf\n#\n# Core dump will be written. Default location: Determined by the following: \"/usr/share/apport/apport -p%p -s%s -c%c -d%d -P%P -u%u -g%g -F%F -- %E\" (alternatively, falling back to /home/daniel/ui-work/runs/202612111-sj/testing/core.4084268)\n#\n# An error report file with more information is saved as:\n# /home/daniel/ui-work/runs/202612111-sj/testing/hs_err_pid4084268.log\n#\n# Compiler replay data is saved as:\n# /home/daniel/ui-work/runs/202612111-sj/testing/replay_pid4084268.log\n#\n# If you would like to submit a bug report, please visit:\n#   https://bugs.launchpad.net/ubuntu/+source/openjdk-17\n#\nPicked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp59-yw2unisd\n",
-    "total_selected": 0,
-    "results": {},
-    "detail": [],
-    "error": "build failed:\nSymbol: '' count 0#\n# A fatal error has been detected by the Java Runtime Environment:\n#\n#  Internal Error (symbol.cpp:335), pid=4084268, tid=4085993\n#  fatal error: refcount underflow\n#\n# JRE version: OpenJDK Runtime Environment (17.0.21.1+2) (build 17.0.21.1+2-1-26.04.1-Ubuntu)\n# Java VM: OpenJDK 64-Bit Server VM (17.0.21.1+2-1-26.04.1-Ubuntu, mixed mode, sharing, tiered, compressed oops, compressed class ptrs, g1 gc, linux-amd64)\n# Problematic frame:\n# V  [libjvm.so+0xec05bf]  Symbol::decrement_refcount()+0xaf\n#\n# Core dump will be written. Default location: Determined by the following: \"/usr/share/apport/apport -p%p -s%s -c%c -d%d -P%P -u%u -g%g -F%F -- %E\" (alternatively, falling back to /home/daniel/ui-work/runs/202612111-sj/testing/core.4084268)\n#\n# An error report file with more information is saved as:\n# /home/daniel/ui-work/runs/202612111-sj/testing/hs_err_pid4084268.log\n#\n# Compiler replay data is saved as:\n# /home/daniel/ui-work/runs/202612111-sj/testing/replay_pid4084268.log\n#\n# If you would like to submit a bug report, please visit:\n#   https://bugs.launchpad.net/ubuntu/+source/openjdk-17\n#\nPicked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp59-yw2unisd\n",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp59_period-templates.spec.ts::period templates": true,
+      "cp59_period-templates.spec.ts::period templates scenario 1": true,
+      "cp59_period-templates.spec.ts::period templates scenario 2": true,
+      "cp59_period-templates.spec.ts::period templates scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp59_period-templates.spec.ts::period templates",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 9589,
+        "failure": ""
+      },
+      {
+        "test_id": "cp59_period-templates.spec.ts::period templates scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 10901,
+        "failure": ""
+      },
+      {
+        "test_id": "cp59_period-templates.spec.ts::period templates scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 15522,
+        "failure": ""
+      },
+      {
+        "test_id": "cp59_period-templates.spec.ts::period templates scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 7989,
+        "failure": ""
+      }
+    ],
+    "error": "",
     "gate_invalid": false,
-    "app_broken": true,
-    "gate_attempts": 0,
+    "app_broken": false,
+    "gate_attempts": 1,
     "seed_contract": null
   }
 }

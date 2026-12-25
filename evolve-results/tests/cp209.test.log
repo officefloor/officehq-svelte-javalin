@@ -1,5 +1,5 @@
 $ bin/build  (attempt 1)
-Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp209-cf36stty
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp209-vtbjj67_
 
 $ npm ci --silent (cwd e2e)
 
@@ -10,9 +10,9 @@ $ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-
 Running 4 tests using 1 worker
 
   ✓  1 [chromium] › cp209_score.spec.ts:6:7 › score › score (5.6s)
-  ✓  2 [chromium] › cp209_score.spec.ts:74:7 › score › score scenario 1 (41.5s)
-  ✓  3 [chromium] › cp209_score.spec.ts:525:7 › score › score scenario 2 (48.7s)
-  ✘  4 [chromium] › cp209_score.spec.ts:1041:7 › score › score scenario 3 (18.5s)
+  ✓  2 [chromium] › cp209_score.spec.ts:74:7 › score › score scenario 1 (41.2s)
+  ✓  3 [chromium] › cp209_score.spec.ts:525:7 › score › score scenario 2 (49.5s)
+  ✘  4 [chromium] › cp209_score.spec.ts:1041:7 › score › score scenario 3 (18.3s)
 
 
   1) [chromium] › cp209_score.spec.ts:1041:7 › score › score scenario 3 ────────────────────────────
