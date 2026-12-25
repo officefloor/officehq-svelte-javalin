@@ -1,0 +1,42 @@
+{
+  "checkpoint": 1,
+  "checkpoint_id": "cp01_signin-and-sheet",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 10,
+  "branch": "evolve/202612111-sj/just-solve/chain10",
+  "commit_sha": "ee5be276ab76cb9fb61edb625f671a3399c5b932",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-24T11:36:49",
+  "seconds": 22,
+  "build_log_file": "cp01.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 1,
+    "results": {
+      "cp01_signin-and-sheet.spec.ts::signin and sheet": true
+    },
+    "detail": [
+      {
+        "test_id": "cp01_signin-and-sheet.spec.ts::signin and sheet",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 726,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

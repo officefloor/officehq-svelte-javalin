@@ -1,0 +1,66 @@
+{
+  "checkpoint": 193,
+  "checkpoint_id": "cp193_sheet-age-buckets",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 10,
+  "branch": "evolve/202612111-sj/just-solve/chain10",
+  "commit_sha": "4ced27d0ae1b8867de824e9d4d39a79373a80dce",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-25T00:12:02",
+  "seconds": 97,
+  "build_log_file": "cp193.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp193_sheet-age-buckets.spec.ts::sheet age buckets": true,
+      "cp193_sheet-age-buckets.spec.ts::sheet age buckets scenario 1": true,
+      "cp193_sheet-age-buckets.spec.ts::sheet age buckets scenario 2": true,
+      "cp193_sheet-age-buckets.spec.ts::sheet age buckets scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp193_sheet-age-buckets.spec.ts::sheet age buckets",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 5302,
+        "failure": ""
+      },
+      {
+        "test_id": "cp193_sheet-age-buckets.spec.ts::sheet age buckets scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 24176,
+        "failure": ""
+      },
+      {
+        "test_id": "cp193_sheet-age-buckets.spec.ts::sheet age buckets scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 17101,
+        "failure": ""
+      },
+      {
+        "test_id": "cp193_sheet-age-buckets.spec.ts::sheet age buckets scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 15756,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}

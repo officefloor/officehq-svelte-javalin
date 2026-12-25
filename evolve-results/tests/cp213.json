@@ -1,0 +1,66 @@
+{
+  "checkpoint": 213,
+  "checkpoint_id": "cp213_parent-plans",
+  "kind": "checkpoint",
+  "run_id": "202612111-sj",
+  "condition": "just-solve",
+  "chain": 10,
+  "branch": "evolve/202612111-sj/just-solve/chain10",
+  "commit_sha": "c9afd228d60f4ce55f509f12be0d73e7b37e536a",
+  "harness_sha": "055d22b99fabf2fb251701960f1beda18919ef08",
+  "harness_dirty": [],
+  "workers": 3,
+  "port": 3009,
+  "started_at": "2026-12-25T03:03:59",
+  "seconds": 87,
+  "build_log_file": "cp213.test.log",
+  "replaced_tests": [],
+  "tests": {
+    "gated": true,
+    "scope": "checkpoint",
+    "build_ok": true,
+    "build_output": "",
+    "total_selected": 4,
+    "results": {
+      "cp213_parent-plans.spec.ts::parent plans": true,
+      "cp213_parent-plans.spec.ts::parent plans scenario 1": true,
+      "cp213_parent-plans.spec.ts::parent plans scenario 2": true,
+      "cp213_parent-plans.spec.ts::parent plans scenario 3": true
+    },
+    "detail": [
+      {
+        "test_id": "cp213_parent-plans.spec.ts::parent plans",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 6053,
+        "failure": ""
+      },
+      {
+        "test_id": "cp213_parent-plans.spec.ts::parent plans scenario 1",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 18099,
+        "failure": ""
+      },
+      {
+        "test_id": "cp213_parent-plans.spec.ts::parent plans scenario 2",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 18153,
+        "failure": ""
+      },
+      {
+        "test_id": "cp213_parent-plans.spec.ts::parent plans scenario 3",
+        "category": "functionality",
+        "passed": true,
+        "duration_ms": 19466,
+        "failure": ""
+      }
+    ],
+    "error": "",
+    "gate_invalid": false,
+    "app_broken": false,
+    "gate_attempts": 1,
+    "seed_contract": null
+  }
+}
