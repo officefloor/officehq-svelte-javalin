@@ -1,5 +1,5 @@
 $ bin/build  (attempt 1)
-Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp192-fy02549o
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp192-tv441n2i
 
 $ npm ci --silent (cwd e2e)
 
@@ -9,10 +9,10 @@ $ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-
 
 Running 4 tests using 1 worker
 
-  ✓  1 [chromium] › cp192_name-with-grade.spec.ts:6:7 › name with grade › name with grade (6.7s)
-  ✓  2 [chromium] › cp192_name-with-grade.spec.ts:68:7 › name with grade › name with grade scenario 1 (54.5s)
-  ✘  3 [chromium] › cp192_name-with-grade.spec.ts:573:7 › name with grade › name with grade scenario 2 (36.7s)
-  ✓  4 [chromium] › cp192_name-with-grade.spec.ts:1028:7 › name with grade › name with grade scenario 3 (47.2s)
+  ✓  1 [chromium] › cp192_name-with-grade.spec.ts:6:7 › name with grade › name with grade (6.1s)
+  ✓  2 [chromium] › cp192_name-with-grade.spec.ts:68:7 › name with grade › name with grade scenario 1 (50.9s)
+  ✘  3 [chromium] › cp192_name-with-grade.spec.ts:573:7 › name with grade › name with grade scenario 2 (37.5s)
+  ✓  4 [chromium] › cp192_name-with-grade.spec.ts:1028:7 › name with grade › name with grade scenario 3 (48.0s)
 
 
   1) [chromium] › cp192_name-with-grade.spec.ts:573:7 › name with grade › name with grade scenario 2 
@@ -57,4 +57,4 @@ Running 4 tests using 1 worker
 
   1 failed
     [chromium] › cp192_name-with-grade.spec.ts:573:7 › name with grade › name with grade scenario 2 
-  3 passed (2.5m)
+  3 passed (2.4m)

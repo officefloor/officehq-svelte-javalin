@@ -1,5 +1,5 @@
 $ bin/build  (attempt 1)
-Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp53-j67z24z7
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp53-csej4dow
 
 $ npm ci --silent (cwd e2e)
 
@@ -9,10 +9,10 @@ $ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-
 
 Running 4 tests using 1 worker
 
-  ✓  1 [chromium] › cp53_permission-matrix.spec.ts:6:7 › permission matrix › permission matrix (47.1s)
-  ✓  2 [chromium] › cp53_permission-matrix.spec.ts:97:7 › permission matrix › permission matrix scenario 1 (9.2s)
-  ✓  3 [chromium] › cp53_permission-matrix.spec.ts:348:7 › permission matrix › permission matrix scenario 2 (14.6s)
-  ✘  4 [chromium] › cp53_permission-matrix.spec.ts:683:7 › permission matrix › permission matrix scenario 3 (48.1s)
+  ✓  1 [chromium] › cp53_permission-matrix.spec.ts:6:7 › permission matrix › permission matrix (46.8s)
+  ✓  2 [chromium] › cp53_permission-matrix.spec.ts:97:7 › permission matrix › permission matrix scenario 1 (7.5s)
+  ✓  3 [chromium] › cp53_permission-matrix.spec.ts:348:7 › permission matrix › permission matrix scenario 2 (12.9s)
+  ✘  4 [chromium] › cp53_permission-matrix.spec.ts:683:7 › permission matrix › permission matrix scenario 3 (47.0s)
 
 
   1) [chromium] › cp53_permission-matrix.spec.ts:683:7 › permission matrix › permission matrix scenario 3 
@@ -55,8 +55,8 @@ Running 4 tests using 1 worker
 
         at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp53_permission-matrix.spec.ts:818:103
 
-  Slow test file: [chromium] › cp53_permission-matrix.spec.ts (2.0m)
+  Slow test file: [chromium] › cp53_permission-matrix.spec.ts (1.9m)
   Consider splitting slow test files to speed up parallel execution
   1 failed
     [chromium] › cp53_permission-matrix.spec.ts:683:7 › permission matrix › permission matrix scenario 3 
-  3 passed (2.0m)
+  3 passed (1.9m)

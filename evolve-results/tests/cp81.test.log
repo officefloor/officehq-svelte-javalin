@@ -1,5 +1,5 @@
 $ bin/build  (attempt 1)
-Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp81-_oh_nu69
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp81-ky0nzc13
 
 $ npm ci --silent (cwd e2e)
 
@@ -9,10 +9,10 @@ $ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-
 
 Running 4 tests using 1 worker
 
-  ✓  1 [chromium] › cp81_remind.spec.ts:6:7 › remind › remind (14.2s)
-  ✓  2 [chromium] › cp81_remind.spec.ts:68:7 › remind › remind scenario 1 (11.7s)
+  ✓  1 [chromium] › cp81_remind.spec.ts:6:7 › remind › remind (11.1s)
+  ✓  2 [chromium] › cp81_remind.spec.ts:68:7 › remind › remind scenario 1 (11.8s)
   ✓  3 [chromium] › cp81_remind.spec.ts:459:7 › remind › remind scenario 2 (9.3s)
-  ✘  4 [chromium] › cp81_remind.spec.ts:859:7 › remind › remind scenario 3 (17.0s)
+  ✘  4 [chromium] › cp81_remind.spec.ts:859:7 › remind › remind scenario 3 (15.3s)
 
 
   1) [chromium] › cp81_remind.spec.ts:859:7 › remind › remind scenario 3 ───────────────────────────
@@ -33,8 +33,8 @@ Running 4 tests using 1 worker
         at Object.editClaim (/home/daniel/ui-work/runs/202612111-sj/testing/e2e/support/ui.ts:803:14)
         at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp81_remind.spec.ts:915:12
 
-  Slow test file: [chromium] › cp81_remind.spec.ts (52.3s)
+  Slow test file: [chromium] › cp81_remind.spec.ts (47.4s)
   Consider splitting slow test files to speed up parallel execution
   1 failed
     [chromium] › cp81_remind.spec.ts:859:7 › remind › remind scenario 3 ────────────────────────────
-  3 passed (54.1s)
+  3 passed (48.6s)
