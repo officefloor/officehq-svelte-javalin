@@ -1,5 +1,5 @@
 $ bin/build  (attempt 1)
-Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp181-ulw4mrlb
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp181-_qsevoi6
 
 $ npm ci --silent (cwd e2e)
 
@@ -9,10 +9,10 @@ $ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-
 
 Running 4 tests using 1 worker
 
-  ✓  1 [chromium] › cp181_sheet-notes.spec.ts:6:7 › sheet notes › sheet notes (9.9s)
-  ✓  2 [chromium] › cp181_sheet-notes.spec.ts:43:7 › sheet notes › sheet notes scenario 1 (27.3s)
-  ✘  3 [chromium] › cp181_sheet-notes.spec.ts:471:7 › sheet notes › sheet notes scenario 2 (15.5s)
-  ✓  4 [chromium] › cp181_sheet-notes.spec.ts:1070:7 › sheet notes › sheet notes scenario 3 (24.9s)
+  ✓  1 [chromium] › cp181_sheet-notes.spec.ts:6:7 › sheet notes › sheet notes (10.0s)
+  ✓  2 [chromium] › cp181_sheet-notes.spec.ts:43:7 › sheet notes › sheet notes scenario 1 (27.4s)
+  ✘  3 [chromium] › cp181_sheet-notes.spec.ts:471:7 › sheet notes › sheet notes scenario 2 (15.2s)
+  ✓  4 [chromium] › cp181_sheet-notes.spec.ts:1070:7 › sheet notes › sheet notes scenario 3 (24.7s)
 
 
   1) [chromium] › cp181_sheet-notes.spec.ts:471:7 › sheet notes › sheet notes scenario 2 ───────────

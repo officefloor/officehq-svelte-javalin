@@ -1,5 +1,5 @@
 $ bin/build  (attempt 1)
-Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp178-k4b2mwqs
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp178-hqjdow2r
 
 $ npm ci --silent (cwd e2e)
 
@@ -9,10 +9,10 @@ $ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-
 
 Running 4 tests using 1 worker
 
-  ✓  1 [chromium] › cp178_steward-dashboard.spec.ts:6:7 › steward dashboard › steward dashboard (5.8s)
-  ✓  2 [chromium] › cp178_steward-dashboard.spec.ts:78:7 › steward dashboard › steward dashboard scenario 1 (23.7s)
-  ✓  3 [chromium] › cp178_steward-dashboard.spec.ts:535:7 › steward dashboard › steward dashboard scenario 2 (17.4s)
-  ✘  4 [chromium] › cp178_steward-dashboard.spec.ts:973:7 › steward dashboard › steward dashboard scenario 3 (19.8s)
+  ✓  1 [chromium] › cp178_steward-dashboard.spec.ts:6:7 › steward dashboard › steward dashboard (5.4s)
+  ✓  2 [chromium] › cp178_steward-dashboard.spec.ts:78:7 › steward dashboard › steward dashboard scenario 1 (21.4s)
+  ✓  3 [chromium] › cp178_steward-dashboard.spec.ts:535:7 › steward dashboard › steward dashboard scenario 2 (16.8s)
+  ✘  4 [chromium] › cp178_steward-dashboard.spec.ts:973:7 › steward dashboard › steward dashboard scenario 3 (19.7s)
 
 
   1) [chromium] › cp178_steward-dashboard.spec.ts:973:7 › steward dashboard › steward dashboard scenario 3 

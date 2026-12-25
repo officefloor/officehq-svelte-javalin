@@ -1,5 +1,5 @@
 $ bin/build  (attempt 1)
-Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp184-u5f5h83n
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp184-3l08d8w3
 
 $ npm ci --silent (cwd e2e)
 
@@ -10,8 +10,8 @@ $ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-
 Running 4 tests using 1 worker
 
   ✓  1 [chromium] › cp184_hold-leaves-claimed.spec.ts:6:7 › hold leaves claimed › hold leaves claimed (4.4s)
-  ✘  2 [chromium] › cp184_hold-leaves-claimed.spec.ts:107:7 › hold leaves claimed › hold leaves claimed scenario 1 (23.8s)
-  ✓  3 [chromium] › cp184_hold-leaves-claimed.spec.ts:720:7 › hold leaves claimed › hold leaves claimed scenario 2 (13.8s)
+  ✘  2 [chromium] › cp184_hold-leaves-claimed.spec.ts:107:7 › hold leaves claimed › hold leaves claimed scenario 1 (23.7s)
+  ✓  3 [chromium] › cp184_hold-leaves-claimed.spec.ts:720:7 › hold leaves claimed › hold leaves claimed scenario 2 (13.5s)
   ✓  4 [chromium] › cp184_hold-leaves-claimed.spec.ts:1441:7 › hold leaves claimed › hold leaves claimed scenario 3 (19.9s)
 
 

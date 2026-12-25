@@ -1,5 +1,5 @@
 $ bin/build  (attempt 1)
-Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp76-edmw7hfn
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp76-t86jzoa0
 
 $ npm ci --silent (cwd e2e)
 
@@ -9,10 +9,10 @@ $ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-
 
 Running 4 tests using 1 worker
 
-  ✓  1 [chromium] › cp76_snapshots.spec.ts:6:7 › snapshots › snapshots (4.2s)
-  ✓  2 [chromium] › cp76_snapshots.spec.ts:87:7 › snapshots › snapshots scenario 1 (17.7s)
-  ✓  3 [chromium] › cp76_snapshots.spec.ts:433:7 › snapshots › snapshots scenario 2 (12.9s)
-  ✘  4 [chromium] › cp76_snapshots.spec.ts:823:7 › snapshots › snapshots scenario 3 (17.7s)
+  ✓  1 [chromium] › cp76_snapshots.spec.ts:6:7 › snapshots › snapshots (4.1s)
+  ✓  2 [chromium] › cp76_snapshots.spec.ts:87:7 › snapshots › snapshots scenario 1 (17.0s)
+  ✓  3 [chromium] › cp76_snapshots.spec.ts:433:7 › snapshots › snapshots scenario 2 (11.2s)
+  ✘  4 [chromium] › cp76_snapshots.spec.ts:823:7 › snapshots › snapshots scenario 3 (16.3s)
 
 
   1) [chromium] › cp76_snapshots.spec.ts:823:7 › snapshots › snapshots scenario 3 ──────────────────
@@ -55,8 +55,8 @@ Running 4 tests using 1 worker
 
         at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp76_snapshots.spec.ts:926:93
 
-  Slow test file: [chromium] › cp76_snapshots.spec.ts (52.4s)
+  Slow test file: [chromium] › cp76_snapshots.spec.ts (48.5s)
   Consider splitting slow test files to speed up parallel execution
   1 failed
     [chromium] › cp76_snapshots.spec.ts:823:7 › snapshots › snapshots scenario 3 ───────────────────
-  3 passed (54.1s)
+  3 passed (49.7s)
