@@ -1,5 +1,5 @@
 $ bin/build  (attempt 1)
-Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp207-q1pxb_a7
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp207-v0ssfzui
 
 $ npm ci --silent (cwd e2e)
 
@@ -11,8 +11,8 @@ Running 4 tests using 1 worker
 
   ✓  1 [chromium] › cp207_year-end-rollover.spec.ts:6:7 › year end rollover › year end rollover (11.9s)
   ✓  2 [chromium] › cp207_year-end-rollover.spec.ts:535:7 › year end rollover › year end rollover scenario 1 (17.3s)
-  ✘  3 [chromium] › cp207_year-end-rollover.spec.ts:1182:7 › year end rollover › year end rollover scenario 2 (20.7s)
-  ✓  4 [chromium] › cp207_year-end-rollover.spec.ts:1921:7 › year end rollover › year end rollover scenario 3 (23.6s)
+  ✘  3 [chromium] › cp207_year-end-rollover.spec.ts:1182:7 › year end rollover › year end rollover scenario 2 (20.8s)
+  ✓  4 [chromium] › cp207_year-end-rollover.spec.ts:1921:7 › year end rollover › year end rollover scenario 3 (23.8s)
 
 
   1) [chromium] › cp207_year-end-rollover.spec.ts:1182:7 › year end rollover › year end rollover scenario 2 
