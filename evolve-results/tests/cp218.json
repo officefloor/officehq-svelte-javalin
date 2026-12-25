@@ -11,8 +11,8 @@
   "harness_dirty": [],
   "workers": 3,
   "port": 3009,
-  "started_at": "2026-12-22T22:13:51",
-  "seconds": 118,
+  "started_at": "2026-12-25T21:44:52",
+  "seconds": 120,
   "build_log_file": "cp218.test.log",
   "replaced_tests": [],
   "tests": {
@@ -32,28 +32,28 @@
         "test_id": "cp218_review-assignment.spec.ts::review assignment",
         "category": "functionality",
         "passed": true,
-        "duration_ms": 14724,
+        "duration_ms": 15049,
         "failure": ""
       },
       {
         "test_id": "cp218_review-assignment.spec.ts::review assignment scenario 1",
         "category": "functionality",
         "passed": true,
-        "duration_ms": 26153,
+        "duration_ms": 26281,
         "failure": ""
       },
       {
         "test_id": "cp218_review-assignment.spec.ts::review assignment scenario 2",
         "category": "functionality",
         "passed": true,
-        "duration_ms": 23776,
+        "duration_ms": 23692,
         "failure": ""
       },
       {
         "test_id": "cp218_review-assignment.spec.ts::review assignment scenario 3",
         "category": "functionality",
         "passed": false,
-        "duration_ms": 28970,
+        "duration_ms": 29300,
         "failure": "Error: \u001b[31mTimed out 5000ms waiting for \u001b[39m\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nLocator: getByTestId('bulk-settle-batch')\nExpected string: \u001b[32m\"1\"\u001b[39m\nReceived string: \u001b[31m\"\"\u001b[39m\nCall log:\n  \u001b[2m- expect.toHaveText with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for getByTestId('bulk-settle-batch')\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"bulk-settle-batch\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"bulk-settle-batch\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"bulk-settle-batch\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"bulk-settle-batch\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"bulk-settle-batch\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"bulk-settle-batch\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"bulk-settle-batch\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"bulk-settle-batch\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"bulk-settle-batch\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n\n\n  1681 |     await expect(pg_vic.getByTestId(\"rollup-settled-total\")).toHaveText(\"0.00\");\n  1682 |     await expect(pg_vic.getByTestId(\"rollup-open-total\")).toHaveText(\"0.00\");\n> 1683 |     await expect(pg_vic.getByTestId(\"bulk-settle-batch\")).toHaveText(\"1\");\n       |                                                           ^\n  1684 |     await expect(pg_vic.getByTestId(\"rollup-cut-total\")).toHaveText(\"0.00\");\n  1685 |     await expect(pg_vic.getByTestId(\"rollup-aged-0-30\")).toHaveText(\"0.00\");\n  1686 |     await expect(pg_vic.getByTestId(\"rollup-aged-31-60\")).toHaveText(\"0.00\");\n\n    at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp218_review-assignment.spec.ts:1683:59 | Error: \u001b[31mTimed out 5000ms waiting for \u001b[39m\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nLocator: getByTestId('bulk-settle-batch')\nExpected string: \u001b[32m\"1\"\u001b[39m\nReceived string: \u001b[31m\"\"\u001b[39m\nCall log:\n  \u001b[2m- expect.toHaveText with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for getByTestId('bulk-settle-batch')\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"bulk-settle-batch\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"bulk-settle-batch\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"bulk-settle-batch\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"bulk-settle-batch\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"bulk-settle-batch\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"bulk-settle-batch\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"bulk-settle-batch\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"bulk-settle-batch\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n\u001b[2m  -   locator resolved to <span data-testid=\"bulk-settle-batch\"></span>\u001b[22m\n\u001b[2m  -   unexpected value \"\"\u001b[22m\n"
       }
     ],

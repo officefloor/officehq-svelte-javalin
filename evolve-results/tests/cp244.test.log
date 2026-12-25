@@ -1,5 +1,5 @@
 $ bin/build  (attempt 1)
-Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp244-_p_idzor
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp244-9tokx_vp
 
 $ npm ci --silent (cwd e2e)
 
@@ -9,10 +9,10 @@ $ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-
 
 Running 4 tests using 1 worker
 
-  ✓  1 [chromium] › cp244_trim-reaches-more-totals.spec.ts:6:7 › trim reaches more totals › trim reaches more totals (8.5s)
+  ✓  1 [chromium] › cp244_trim-reaches-more-totals.spec.ts:6:7 › trim reaches more totals › trim reaches more totals (8.3s)
   ✘  2 [chromium] › cp244_trim-reaches-more-totals.spec.ts:148:7 › trim reaches more totals › trim reaches more totals scenario 1 (1.0m)
-  ✓  3 [chromium] › cp244_trim-reaches-more-totals.spec.ts:906:7 › trim reaches more totals › trim reaches more totals scenario 2 (25.7s)
-  ✓  4 [chromium] › cp244_trim-reaches-more-totals.spec.ts:1602:7 › trim reaches more totals › trim reaches more totals scenario 3 (29.7s)
+  ✓  3 [chromium] › cp244_trim-reaches-more-totals.spec.ts:906:7 › trim reaches more totals › trim reaches more totals scenario 2 (26.0s)
+  ✓  4 [chromium] › cp244_trim-reaches-more-totals.spec.ts:1602:7 › trim reaches more totals › trim reaches more totals scenario 3 (29.6s)
 
 
   1) [chromium] › cp244_trim-reaches-more-totals.spec.ts:148:7 › trim reaches more totals › trim reaches more totals scenario 1 

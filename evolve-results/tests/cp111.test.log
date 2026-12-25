@@ -1,5 +1,5 @@
 $ bin/build  (attempt 1)
-Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp111-ozt36hkx
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp111-b3mvkrej
 
 $ npm ci --silent (cwd e2e)
 
@@ -9,9 +9,9 @@ $ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-
 
 Running 4 tests using 1 worker
 
-  ✓  1 [chromium] › cp111_transfer-person.spec.ts:6:7 › transfer person › transfer person (12.4s)
-  ✓  2 [chromium] › cp111_transfer-person.spec.ts:169:7 › transfer person › transfer person scenario 1 (20.1s)
-  ✘  3 [chromium] › cp111_transfer-person.spec.ts:499:7 › transfer person › transfer person scenario 2 (25.3s)
+  ✓  1 [chromium] › cp111_transfer-person.spec.ts:6:7 › transfer person › transfer person (14.5s)
+  ✓  2 [chromium] › cp111_transfer-person.spec.ts:169:7 › transfer person › transfer person scenario 1 (19.5s)
+  ✘  3 [chromium] › cp111_transfer-person.spec.ts:499:7 › transfer person › transfer person scenario 2 (24.9s)
   ✘  4 [chromium] › cp111_transfer-person.spec.ts:889:7 › transfer person › transfer person scenario 3 (24.0s)
 
 

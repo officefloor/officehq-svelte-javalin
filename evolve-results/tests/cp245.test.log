@@ -1,5 +1,5 @@
 $ bin/build  (attempt 1)
-Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp245-5e_3ax88
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp245-s6q4d4cm
 
 $ npm ci --silent (cwd e2e)
 
@@ -10,9 +10,9 @@ $ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-
 Running 4 tests using 1 worker
 
   ✓  1 [chromium] › cp245_rate-withdraw.spec.ts:6:7 › rate withdraw › rate withdraw (6.7s)
-  ✓  2 [chromium] › cp245_rate-withdraw.spec.ts:98:7 › rate withdraw › rate withdraw scenario 1 (19.3s)
-  ✘  3 [chromium] › cp245_rate-withdraw.spec.ts:541:7 › rate withdraw › rate withdraw scenario 2 (23.1s)
-  ✓  4 [chromium] › cp245_rate-withdraw.spec.ts:1174:7 › rate withdraw › rate withdraw scenario 3 (30.5s)
+  ✓  2 [chromium] › cp245_rate-withdraw.spec.ts:98:7 › rate withdraw › rate withdraw scenario 1 (19.1s)
+  ✘  3 [chromium] › cp245_rate-withdraw.spec.ts:541:7 › rate withdraw › rate withdraw scenario 2 (22.9s)
+  ✓  4 [chromium] › cp245_rate-withdraw.spec.ts:1174:7 › rate withdraw › rate withdraw scenario 3 (30.1s)
 
 
   1) [chromium] › cp245_rate-withdraw.spec.ts:541:7 › rate withdraw › rate withdraw scenario 2 ─────
@@ -60,4 +60,4 @@ Running 4 tests using 1 worker
 
   1 failed
     [chromium] › cp245_rate-withdraw.spec.ts:541:7 › rate withdraw › rate withdraw scenario 2 ──────
-  3 passed (1.4m)
+  3 passed (1.3m)

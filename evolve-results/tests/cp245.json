@@ -11,8 +11,8 @@
   "harness_dirty": [],
   "workers": 3,
   "port": 3009,
-  "started_at": "2026-12-23T09:43:09",
-  "seconds": 103,
+  "started_at": "2026-12-25T21:49:26",
+  "seconds": 105,
   "build_log_file": "cp245.test.log",
   "replaced_tests": [],
   "tests": {
@@ -32,28 +32,28 @@
         "test_id": "cp245_rate-withdraw.spec.ts::rate withdraw",
         "category": "functionality",
         "passed": true,
-        "duration_ms": 6691,
+        "duration_ms": 6715,
         "failure": ""
       },
       {
         "test_id": "cp245_rate-withdraw.spec.ts::rate withdraw scenario 1",
         "category": "functionality",
         "passed": true,
-        "duration_ms": 19348,
+        "duration_ms": 19138,
         "failure": ""
       },
       {
         "test_id": "cp245_rate-withdraw.spec.ts::rate withdraw scenario 2",
         "category": "functionality",
         "passed": false,
-        "duration_ms": 23062,
+        "duration_ms": 22886,
         "failure": "Error: \u001b[31mTimed out 5000ms waiting for \u001b[39m\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nLocator: getByTestId('person-row-7').getByTestId('person-timeline-line')\n\u001b[32m- Expected  - 2\u001b[39m\n\u001b[31m+ Received  + 2\u001b[39m\n\n\u001b[2m  Array [\u001b[22m\n\u001b[31m+   \"2026-03-01 claim 99.95 DRAFT\",\u001b[39m\n\u001b[31m+   \"2026-03-01 claim 4.00 DRAFT\",\u001b[39m\n\u001b[2m    \"2026-03-01 claim 0.40 OPEN\",\u001b[22m\n\u001b[2m    \"2026-03-01 claim 3.33 OPEN\",\u001b[22m\n\u001b[32m-   \"2026-03-01 claim 4.00 DRAFT\",\u001b[39m\n\u001b[32m-   \"2026-03-01 claim 99.95 DRAFT\",\u001b[39m\n\u001b[2m    \"2026-03-01 hold to 2026-03-09\",\u001b[22m\n\u001b[2m    \"2026-03-15 claim 0.40 OPEN\",\u001b[22m\n\u001b[2m    \"2026-03-28 claim 4.00 DRAFT\",\u001b[22m\n\u001b[2m  ]\u001b[22m\nCall log:\n  \u001b[2m- expect.toHaveText with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for getByTestId('person-row-7').getByTestId('person-timeline-line')\u001b[22m\n\u001b[2m  -   locator resolved to 7 elements\u001b[22m\n\u001b[2m  -   locator resolved to 7 elements\u001b[22m\n\u001b[2m  -   locator resolved to 7 elements\u001b[22m\n\u001b[2m  -   locator resolved to 7 elements\u001b[22m\n\u001b[2m  -   locator resolved to 7 elements\u001b[22m\n\u001b[2m  -   locator resolved to 7 elements\u001b[22m\n\u001b[2m  -   locator resolved to 7 elements\u001b[22m\n\u001b[2m  -   locator resolved to 7 elements\u001b[22m\n\u001b[2m  -   locator resolved to 7 elements\u001b[22m\n\n\n  765 |     await expect(pg_uma.getByTestId(\"person-row-\" + p_fay).getByTestId(\"person-score\")).toHaveText(\"0\");\n  766 |     await expect(pg_uma.getByTestId(\"person-row-\" + p_fay).getByTestId(\"person-band\")).toHaveText(\"\");\n> 767 |     await expect(pg_uma.getByTestId(\"person-row-\" + p_fay).getByTestId(\"person-timeline-line\")).toHaveText([\"2026-03-01 claim 0.40 OPEN\", \"2026-03-01 claim 3.33 OPEN\", \"2026-03-01 claim 4.00 DRAFT\", \"2026-03-01 claim 99.95 DRAFT\", \"2026-03-01 hold to 2026-03-09\", \"2026-03-15 claim 0.40 OPEN\", \"2026-03-28 claim 4.00 DRAFT\"]);\n      |                                                                                                 ^\n  768 |     await expect(pg_uma.getByTestId(\"person-row-\" + p_fay).getByTestId(\"person-period-P1-due-total\")).toHaveText(\"0.00\");\n  769 |     await expect(pg_uma.getByTestId(\"person-row-\" + p_fay).getByTestId(\"person-period-P1-carried\")).toHaveText(\"0.00\");\n  770 |     await expect(pg_uma.getByTestId(\"claim-row-\" + c_fay_5).getByTestId(\"claim-amount\")).toHaveText(\"3.33\");\n\n    at /home/daniel/ui-work/runs/202612111-sj/testing/e2e/specs/cp245_rate-withdraw.spec.ts:767:97 | Error: \u001b[31mTimed out 5000ms waiting for \u001b[39m\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nLocator: getByTestId('person-row-7').getByTestId('person-timeline-line')\n\u001b[32m- Expected  - 2\u001b[39m\n\u001b[31m+ Received  + 2\u001b[39m\n\n\u001b[2m  Array [\u001b[22m\n\u001b[31m+   \"2026-03-01 claim 99.95 DRAFT\",\u001b[39m\n\u001b[31m+   \"2026-03-01 claim 4.00 DRAFT\",\u001b[39m\n\u001b[2m    \"2026-03-01 claim 0.40 OPEN\",\u001b[22m\n\u001b[2m    \"2026-03-01 claim 3.33 OPEN\",\u001b[22m\n\u001b[32m-   \"2026-03-01 claim 4.00 DRAFT\",\u001b[39m\n\u001b[32m-   \"2026-03-01 claim 99.95 DRAFT\",\u001b[39m\n\u001b[2m    \"2026-03-01 hold to 2026-03-09\",\u001b[22m\n\u001b[2m    \"2026-03-15 claim 0.40 OPEN\",\u001b[22m\n\u001b[2m    \"2026-03-28 claim 4.00 DRAFT\",\u001b[22m\n\u001b[2m  ]\u001b[22m\nCall log:\n  \u001b[2m- expect.toHaveText with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for getByTestId('person-row-7').getByTestId('person-timeline-line')\u001b[22m\n\u001b[2m  -   locator resolved to 7 elements\u001b[22m\n\u001b[2m  -   locator resolved to 7 elements\u001b[22m\n\u001b[2m  -   locator resolved to 7 elements\u001b[22m\n\u001b[2m  -   locator resolved to 7 elements\u001b[22m\n\u001b[2m  -   locator resolved to 7 elements\u001b[22m\n\u001b[2m  -   locator resolved to 7 elements\u001b[22m\n\u001b[2m  -   locator resolved to 7 elements\u001b[22m\n\u001b[2m  -   locator resolved to 7 elements\u001b[22m\n\u001b[2m  -   locator resolved to 7 elements\u001b[22m\n"
       },
       {
         "test_id": "cp245_rate-withdraw.spec.ts::rate withdraw scenario 3",
         "category": "functionality",
         "passed": true,
-        "duration_ms": 30475,
+        "duration_ms": 30126,
         "failure": ""
       }
     ],

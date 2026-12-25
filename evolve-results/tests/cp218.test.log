@@ -1,5 +1,5 @@
 $ bin/build  (attempt 1)
-Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp218-w0v0r6j_
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp218-w3fbm_y3
 
 $ npm ci --silent (cwd e2e)
 
@@ -9,10 +9,10 @@ $ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-
 
 Running 4 tests using 1 worker
 
-  ✓  1 [chromium] › cp218_review-assignment.spec.ts:6:7 › review assignment › review assignment (14.7s)
-  ✓  2 [chromium] › cp218_review-assignment.spec.ts:99:7 › review assignment › review assignment scenario 1 (26.2s)
-  ✓  3 [chromium] › cp218_review-assignment.spec.ts:744:7 › review assignment › review assignment scenario 2 (23.8s)
-  ✘  4 [chromium] › cp218_review-assignment.spec.ts:1343:7 › review assignment › review assignment scenario 3 (29.0s)
+  ✓  1 [chromium] › cp218_review-assignment.spec.ts:6:7 › review assignment › review assignment (15.0s)
+  ✓  2 [chromium] › cp218_review-assignment.spec.ts:99:7 › review assignment › review assignment scenario 1 (26.3s)
+  ✓  3 [chromium] › cp218_review-assignment.spec.ts:744:7 › review assignment › review assignment scenario 2 (23.7s)
+  ✘  4 [chromium] › cp218_review-assignment.spec.ts:1343:7 › review assignment › review assignment scenario 3 (29.3s)
 
 
   1) [chromium] › cp218_review-assignment.spec.ts:1343:7 › review assignment › review assignment scenario 3 

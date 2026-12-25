@@ -1,5 +1,5 @@
 $ bin/build  (attempt 1)
-Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp195-qyjw7k63
+Picked up JAVA_TOOL_OPTIONS: -Djava.io.tmpdir=/tmp/202612111-sj-testing-cp195-frnmvkmq
 
 $ npm ci --silent (cwd e2e)
 
@@ -9,10 +9,10 @@ $ npx playwright test --reporter=json,list --workers=3 --output=/home/daniel/ui-
 
 Running 4 tests using 1 worker
 
-  ✓  1 [chromium] › cp195_statement-export.spec.ts:6:7 › statement export › statement export (3.9s)
-  ✓  2 [chromium] › cp195_statement-export.spec.ts:28:7 › statement export › statement export scenario 1 (28.7s)
-  ✓  3 [chromium] › cp195_statement-export.spec.ts:662:7 › statement export › statement export scenario 2 (16.2s)
-  ✘  4 [chromium] › cp195_statement-export.spec.ts:1136:7 › statement export › statement export scenario 3 (22.6s)
+  ✓  1 [chromium] › cp195_statement-export.spec.ts:6:7 › statement export › statement export (3.6s)
+  ✓  2 [chromium] › cp195_statement-export.spec.ts:28:7 › statement export › statement export scenario 1 (29.6s)
+  ✓  3 [chromium] › cp195_statement-export.spec.ts:662:7 › statement export › statement export scenario 2 (16.8s)
+  ✘  4 [chromium] › cp195_statement-export.spec.ts:1136:7 › statement export › statement export scenario 3 (24.3s)
 
 
   1) [chromium] › cp195_statement-export.spec.ts:1136:7 › statement export › statement export scenario 3 
@@ -59,4 +59,4 @@ Running 4 tests using 1 worker
   Consider splitting slow test files to speed up parallel execution
   1 failed
     [chromium] › cp195_statement-export.spec.ts:1136:7 › statement export › statement export scenario 3 
-  3 passed (1.2m)
+  3 passed (1.3m)
